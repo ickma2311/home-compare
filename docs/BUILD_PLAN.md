@@ -1,0 +1,45 @@
+# Home Compare: build plan
+
+PICO Space Program hackathon, Android track (PICO Spatial SDK, Kotlin).
+Submission deadline: 2027-02-01 12:00 PST. No headset: every step must work on the PICO Emulator.
+
+## Idea in one line
+Tour two or three homes in 360 and compare them side by side in spatial windows: notes, checklist, price and (later) an AI pros and cons table.
+
+## Judging (25% each) and how we answer it
+| Criterion | Our answer |
+|---|---|
+| Innovation and creativity | Compare homes in space, not one home at a time. Notes windows of each home stay side by side. |
+| Spatial experience design | Immersive 360 room (Stage), floating panel in the room, one notes window per home, home list window. |
+| Technical implementation | PICO Spatial SDK 6.3.4: WindowContainer, Stage, SpatialView, ECS entity with UnlitMaterial on an inside-out sphere, attachment panel. |
+| Polish and presentation | Real emulator capture, clean CC0 rooms, under 3 minute video. |
+
+## Milestones
+| Date | Gate | Scope |
+|---|---|---|
+| 2026-12-17 | M1: first emulator build | 1 or more 360 rooms (Stage) + 1 notes window. **This version (0.1.0).** |
+| 2027-01-03 | M2: compare | Pins on a spot in the room ("no outlet here"), compare window (table of all homes), room switch inside a home, load your own 360 photo from storage. |
+| 2027-01-17 | M3: AI | Frontier model reads listing text and the notes and makes a pros and cons table (Frontier Models category). Key entered by Chao on the device only. |
+| 2027-01-25 | M4: polish | Floor plan window, sounds, onboarding, emulator video capture, README with testing steps. |
+| 2027-01-31 | Submit | APK, public repo, YouTube video < 3 min, Devpost text. Chao does the final submission. |
+
+## Version 0.1.0 (M1) scope
+- Window 1, Home list: 2 demo homes side by side. Price, size, summary, checklist score, first note line. Buttons: Tour in 360, Notes.
+- Window 2, Notes (one instance per home): 5-item checklist and free text. Saved on the device (SharedPreferences). Synced live with the other windows.
+- Stage, Room: full immersive 360 photo on a 20 m inside-out sphere at eye height (1.6 m). Panel in the room: home name, checklist score, Notes, Go to other home, Leave.
+
+## Known risks for M1 (check on the emulator)
+1. Photo is mirrored left to right: set `PanoramaSphere.FLIP_HORIZONTAL` to the other value.
+2. Photo starts at a bad direction: set `Room.yawOffsetDeg`.
+3. Room panel is not visible: the attachment panel is a child of the sphere; move it in `RoomStage.kt`.
+4. Emulator runs PICO OS 6.3.0 on API 36. The app targets API 35 with minSdk 26; this is fine for install.
+
+## Build
+- Cloud or any machine with JDK 17 and Android SDK 35: `./gradlew assembleDebug testDebugUnitTest`.
+- The build uses Google's Maven Central mirror first, because Maven Central often answers HTTP 429 to cloud builds.
+- PICO packages come from `https://artifact.bytedance.com/repository/Volcengine`.
+
+## Run on the PICO Emulator (Mac)
+1. Start the emulator: `./start-emulator.sh` in the emulator folder.
+2. Install: `<emulator folder>/system-images/platform-tools/adb install -r app-debug.apk`.
+3. Open "Home Compare" from the app library, or `adb shell am start -n com.ickma.homecompare/.platform.LaunchActivity`.
