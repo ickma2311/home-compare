@@ -70,7 +70,7 @@ fun CompareScreen(modifier: Modifier = Modifier) {
             CompareSet.ALL -> data.homes
             CompareSet.FAVORITES -> data.homes.filter { it.favorite }
             CompareSet.ACTIVE -> data.homes.filter { it.status != HomeStatus.NOT_FOR_ME }
-        }.sortedByDescending { it.updatedAt }
+        }.sortedByDescending { it.createdAt }
     val rows = remember(data, homes) { compareRows(data, homes) }
 
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {

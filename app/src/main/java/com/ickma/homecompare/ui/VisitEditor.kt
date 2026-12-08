@@ -119,11 +119,16 @@ fun VisitEditor(home: Home) {
         PrimaryButton(if (current == null) "Save visit" else "Update visit", {
             val pickerDate = dateState.selectedDateMillis ?: toPickerDate(startMillis)
             val at = visitMillis(pickerDate, hour, minute)
-            HomeRepository.setVisit(home.id, Visit(at, name.trim(), phone.trim(), email.trim(), note.trim(), reminder))
-            if (reminder != null && !VisitReminders.canNotify(context)) {
-                PickerActivity.start(context, PickerActivity.ACTION_NOTIFICATIONS)
-            } else {
-                ExternalActions.toast(context, "Visit saved: ${Format.dateTime(at)}")
+            val visit = Visit(at, name.trim(), phone.trim(), email.trim(), note.trim(), reminder)
+            HomeRepository.setVisit(home.id, visit)
+            val now = System.currentTimeMillis()
+            when {
+                at < now -> ExternalActions.toast(context, "Visit saved. This time is in the past.")
+                VisitReminders.reminderTooLate(home.copy(visit = visit), now) ->
+                    ExternalActions.toast(context, "Visit saved. The reminder time is already past, so no reminder will come.")
+                reminder != null && !VisitReminders.canNotify(context) ->
+                    PickerActivity.start(context, PickerActivity.ACTION_NOTIFICATIONS)
+                else -> ExternalActions.toast(context, "Visit saved: ${Format.dateTime(at)}")
             }
         })
         if (current != null) DangerButton("Remove visit", { HomeRepository.setVisit(home.id, null) })

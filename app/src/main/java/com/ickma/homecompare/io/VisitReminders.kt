@@ -19,7 +19,10 @@ import com.ickma.homecompare.data.Home
 import com.ickma.homecompare.data.HomeRepository
 import com.ickma.homecompare.platform.LaunchActivity
 
-/** Local reminders for planned visits. Uses inexact alarms, so no special alarm permission is needed. */
+/**
+ * Local reminders for planned visits. Uses alarms that also fire in Doze (within about 10 minutes
+ * there), so no exact-alarm permission is needed. Alarms are set again at boot and at each app start.
+ */
 object VisitReminders {
     private const val TAG = "HomeCompare/Remind"
     const val CHANNEL_ID = "visits"
@@ -36,7 +39,7 @@ object VisitReminders {
         val at = reminderTime(home) ?: return
         if (at <= System.currentTimeMillis()) return
         val am = context.getSystemService(AlarmManager::class.java) ?: return
-        am.set(AlarmManager.RTC_WAKEUP, at, pending(context, home.id))
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, home.id))
         Log.i(TAG, "Reminder set for ${home.id} at $at")
     }
 
@@ -45,6 +48,12 @@ object VisitReminders {
     }
 
     fun syncAll(context: Context) = HomeRepository.data.value.homes.forEach { sync(context, it) }
+
+    /** True when the visit has a reminder whose time is already past, so no reminder will come. */
+    fun reminderTooLate(home: Home, now: Long = System.currentTimeMillis()): Boolean {
+        val at = reminderTime(home) ?: return false
+        return at <= now
+    }
 
     fun canNotify(context: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
@@ -69,6 +78,7 @@ object VisitReminders {
     fun notify(context: Context, homeId: String) {
         val home = HomeRepository.data.value.home(homeId) ?: return
         val visit = home.visit ?: return
+        if (visit.atMillis < System.currentTimeMillis()) return // The visit is over.
         if (!canNotify(context)) return
         ensureChannel(context)
         val open =
@@ -106,6 +116,8 @@ class ReminderReceiver : BroadcastReceiver() {
 /** Alarms are lost at restart. Set them again after boot. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) VisitReminders.syncAll(context)
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        // The Application has already loaded the data and set the alarms in onCreate.
+        Log.i("HomeCompare/Remind", "Boot: reminders set again")
     }
 }

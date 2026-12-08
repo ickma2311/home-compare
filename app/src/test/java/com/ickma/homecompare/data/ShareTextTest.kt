@@ -22,3 +22,15 @@ class ShareTextTest {
         assertTrue(ShareText.all(data.homes, data).startsWith("Home Compare: 2 homes"))
     }
 }
+
+class LegacyNotesTest {
+    @Test
+    fun movesOldNotesToDemoHomes() {
+        val raw = """{"glass-loft":{"text":"Old note","checked":["Enough daylight","Quiet street side","Unknown"]}}"""
+        val merged = LegacyNotes.merge(DemoData.create(0L), raw)
+        val loft = merged.home("demo-glass-loft")!!
+        org.junit.Assert.assertEquals("Old note", loft.notes)
+        org.junit.Assert.assertEquals(setOf("c-daylight", "c-quiet"), loft.checkedItemIds)
+        org.junit.Assert.assertEquals(DemoData.create(0L), LegacyNotes.merge(DemoData.create(0L), "not json"))
+    }
+}

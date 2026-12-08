@@ -64,6 +64,21 @@ class JsonCodecTest {
     }
 
     @Test
+    fun dropsUnsafePhotoPathsAndRepeatedIds() {
+        val text =
+            """{"formatVersion":1,"homes":[
+              {"id":"h1","title":"A","rooms":[
+                {"id":"r1","name":"Bad","panorama":"file:../home_compare.json"},
+                {"id":"r2","name":"Bad2","panorama":"file:panoramas/../../x.jpg"},
+                {"id":"r3","name":"Good","panorama":"file:panoramas/0b7e1c2a-1111-2222-3333-444455556666.jpg"},
+                {"id":"r3","name":"Same id","panorama":"asset:panoramas/glass_loft.jpg"}]},
+              {"id":"h1","title":"Same id"}]}"""
+        val data = JsonCodec.decode(text)
+        assertEquals(1, data.homes.size)
+        assertEquals(listOf("Good"), data.homes[0].rooms.map { it.name })
+    }
+
+    @Test
     fun badFieldsFallBackToDefaults() {
         val text =
             """{"formatVersion":1,"homes":[{"id":"h1","title":"T","status":"WRONG","priceKind":"???","rating":42}]}"""

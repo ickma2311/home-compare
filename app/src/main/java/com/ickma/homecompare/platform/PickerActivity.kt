@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.lifecycleScope
 import com.ickma.homecompare.data.HomeRepository
 import com.ickma.homecompare.io.BackupManager
 import com.ickma.homecompare.io.ExternalActions
@@ -18,9 +17,13 @@ import com.ickma.homecompare.io.VisitReminders
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
+ * The work after a pick runs in the app scope, not the activity scope, so it finishes even if
+ * this activity is closed early.
+ *
  * A small activity without its own screen. It opens the system file picker (or the permission
  * prompt), handles the result, then closes. Spatial windows start it with [start].
  */
@@ -93,7 +96,7 @@ class PickerActivity : ComponentActivity() {
         val homeId = intent.getStringExtra(EXTRA_HOME_ID)
         if (uri == null || homeId == null) return finish()
         val name = intent.getStringExtra(EXTRA_ROOM_NAME)?.takeIf { it.isNotBlank() }
-        lifecycleScope.launch {
+        HomeRepository.appScope.launch(Dispatchers.Main) {
             try {
                 val ref = PanoramaImporter.import(applicationContext, uri)
                 val count = HomeRepository.data.value.home(homeId)?.rooms?.size ?: 0
@@ -112,7 +115,7 @@ class PickerActivity : ComponentActivity() {
 
     private fun onBackupTarget(uri: Uri?) {
         if (uri == null) return finish()
-        lifecycleScope.launch {
+        HomeRepository.appScope.launch(Dispatchers.Main) {
             try {
                 val r = BackupManager.export(applicationContext, uri)
                 ExternalActions.toast(applicationContext, "Backup saved: ${r.homes} homes, ${r.photos} photos.")
@@ -127,7 +130,7 @@ class PickerActivity : ComponentActivity() {
 
     private fun onBackupPicked(uri: Uri?) {
         if (uri == null) return finish()
-        lifecycleScope.launch {
+        HomeRepository.appScope.launch(Dispatchers.Main) {
             try {
                 val r = BackupManager.import(applicationContext, uri)
                 ExternalActions.toast(applicationContext, "Backup loaded: ${r.homes} homes, ${r.photos} photos.")

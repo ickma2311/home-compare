@@ -80,6 +80,19 @@ fun HomeListScreen(modifier: Modifier = Modifier) {
             PrimaryButton("+ Add home", { Nav.openHome(nav, HomeRepository.addHome()) })
         }
         Spacer(Modifier.height(16.dp))
+        val loadProblem by HomeRepository.loadProblem.collectAsStateWithLifecycle()
+        loadProblem?.let { problem ->
+            Row(
+                Modifier.fillMaxWidth().background(Color(0x40F87171), RoundedCornerShape(16.dp)).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(problem, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                PlainButton("Settings", { Nav.openSettings(nav) })
+                PlainButton("Hide", { HomeRepository.clearLoadProblem() })
+            }
+            Spacer(Modifier.height(12.dp))
+        }
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SearchField(

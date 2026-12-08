@@ -13,13 +13,13 @@ class HomeQueryTest {
         price: Long? = null,
         size: Double? = null,
         beds: Int? = null,
-        updated: Long = 0,
+        created: Long = 0,
         kind: PriceKind = PriceKind.RENT,
         fav: Boolean = false,
         status: HomeStatus = HomeStatus.TO_VISIT,
         checked: Set<String> = emptySet(),
         title: String = id,
-    ) = Home(id, title, kind, price, size, beds, favorite = fav, status = status, checkedItemIds = checked, updatedAt = updated)
+    ) = Home(id, title, kind, price, size, beds, favorite = fav, status = status, checkedItemIds = checked, createdAt = created)
 
     @Test
     fun textSearchNeedsAllWords() {
@@ -53,7 +53,7 @@ class HomeQueryTest {
 
     @Test
     fun recentFirstByDefault() {
-        val homes = listOf(home("old", updated = 1), home("new", updated = 9))
+        val homes = listOf(home("old", created = 1), home("new", created = 9))
         assertEquals(listOf("new", "old"), HomeQuery.apply(homes, checklist, HomeFilter(), SortKey.RECENT, false).map { it.id })
         assertEquals(listOf("old", "new"), HomeQuery.apply(homes, checklist, HomeFilter(), SortKey.RECENT, true).map { it.id })
     }

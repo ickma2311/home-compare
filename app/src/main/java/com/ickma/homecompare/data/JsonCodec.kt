@@ -7,6 +7,11 @@ import org.json.JSONObject
 object JsonCodec {
     const val FORMAT_VERSION = 1
 
+    /** The only photo sources the app accepts. A backup cannot point at other files. */
+    private val SAFE_PANORAMA = Regex("^(asset:panoramas/[A-Za-z0-9_-]{1,64}|file:panoramas/[A-Za-z0-9-]{1,64})\\.jpg$")
+
+    fun isSafePanorama(ref: String): Boolean = SAFE_PANORAMA.matches(ref)
+
     fun encode(data: AppData): String {
         val root = JSONObject()
         root.put("formatVersion", FORMAT_VERSION)
@@ -49,8 +54,9 @@ object JsonCodec {
             root.optJSONArray("checklist").objects().mapNotNull { o ->
                 val id = o.optString("id")
                 if (id.isBlank()) null else ChecklistItem(id, o.optString("text"))
-            }
-        val homes = root.optJSONArray("homes").objects().mapNotNull { decodeHome(it) }
+            }.distinctBy { it.id }
+        // Repeated ids would break the lists (each id must be unique), so keep the first one.
+        val homes = root.optJSONArray("homes").objects().mapNotNull { decodeHome(it) }.distinctBy { it.id }
         return AppData(homes = homes, checklist = checklist, settings = settings)
     }
 
@@ -123,15 +129,15 @@ object JsonCodec {
             o.optJSONArray("rooms").objects().mapNotNull { r ->
                 val rid = r.optString("id")
                 val pano = r.optString("panorama")
-                if (rid.isBlank() || pano.isBlank()) null
+                if (rid.isBlank() || !isSafePanorama(pano)) null
                 else
                     Room(
                         id = rid,
                         name = r.optString("name", "Room"),
                         panorama = pano,
-                        yawOffsetDeg = r.optDouble("yawOffsetDeg", 0.0).toFloat(),
+                        yawOffsetDeg = r.optDouble("yawOffsetDeg", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f,
                     )
-            }
+            }.distinctBy { it.id }
         val roomIds = rooms.map { it.id }.toSet()
         val pins =
             o.optJSONArray("pins").objects().mapNotNull { p ->
@@ -146,7 +152,7 @@ object JsonCodec {
                         pitchDeg = p.optDouble("pitchDeg", 0.0).toFloat(),
                         text = p.optString("text"),
                     )
-            }
+            }.distinctBy { it.id }
         val visit =
             o.optJSONObject("visit")?.let { v ->
                 if (!v.has("atMillis")) null

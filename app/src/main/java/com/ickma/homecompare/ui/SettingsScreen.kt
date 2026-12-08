@@ -138,7 +138,8 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
 
 @Composable
 private fun ChecklistRow(item: ChecklistItem, first: Boolean, last: Boolean) {
-    var text by remember(item.id) { mutableStateOf(item.text) }
+    val generation by HomeRepository.generation.collectAsStateWithLifecycle()
+    var text by remember(item.id, generation) { mutableStateOf(item.text) }
     var confirmDelete by remember(item.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         TextField(

@@ -3,7 +3,7 @@ package com.ickma.homecompare.data
 import java.util.Locale
 
 enum class SortKey(val label: String) {
-    RECENT("Recent"),
+    RECENT("Newest"),
     PRICE("Price"),
     SIZE("Size"),
     PRICE_PER_SIZE("Price / size"),
@@ -65,7 +65,8 @@ object HomeQuery {
 
     /**
      * Filters and sorts. Homes with no value for the sort key go last in both directions. Ties keep
-     * the most recently changed home first.
+     * the newest home first. "Newest" uses the time the home was added, so a card does not jump
+     * when the user edits it.
      */
     fun apply(
         homes: List<Home>,
@@ -75,7 +76,7 @@ object HomeQuery {
         ascending: Boolean,
     ): List<Home> {
         val filtered = homes.filter { matches(it, filter) }
-        val recentFirst = filtered.sortedByDescending { it.updatedAt }
+        val recentFirst = filtered.sortedByDescending { it.createdAt }
         if (sort == SortKey.RECENT) return if (ascending) recentFirst.reversed() else recentFirst
         val key: (Home) -> Double? =
             when (sort) {
@@ -85,7 +86,7 @@ object HomeQuery {
                 SortKey.SCORE -> { h -> score(h, checklist).first.toDouble() }
                 SortKey.RATING -> { h -> h.rating.takeIf { it > 0 }?.toDouble() }
                 SortKey.VISIT -> { h -> h.visit?.atMillis?.toDouble() }
-                SortKey.RECENT -> { h -> h.updatedAt.toDouble() }
+                SortKey.RECENT -> { h -> h.createdAt.toDouble() }
             }
         val (known, unknown) = recentFirst.partition { key(it) != null }
         val sorted = if (ascending) known.sortedBy { key(it)!! } else known.sortedByDescending { key(it)!! }

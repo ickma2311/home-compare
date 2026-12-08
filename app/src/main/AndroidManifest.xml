@@ -39,6 +39,7 @@
         <!-- No screen of its own: opens the system file picker or permission prompt, then closes. -->
         <activity
             android:name=".platform.PickerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|uiMode"
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@style/Theme.HomeCompare" />

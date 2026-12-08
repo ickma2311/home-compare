@@ -55,18 +55,29 @@ object PanoramaSphere {
             bitmap
         }
 
+    /** Widest photo that the app puts on the sphere. Larger photos are read at a lower size. */
+    private const val MAX_WIDTH = 4096
+
     private fun decode(context: Context, ref: String): Bitmap {
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        val decoded =
+        fun <T> open(block: (java.io.InputStream) -> T): T =
             when {
-                ref.startsWith("asset:") ->
-                    context.assets.open(ref.removePrefix("asset:")).use { BitmapFactory.decodeStream(it, null, options) }
+                ref.startsWith("asset:") -> context.assets.open(ref.removePrefix("asset:")).use(block)
                 ref.startsWith("file:") -> {
                     val file = HomeRepository.panoramaFile(ref) ?: error("Bad photo path: $ref")
-                    BitmapFactory.decodeFile(file.absolutePath, options)
+                    file.inputStream().buffered().use(block)
                 }
                 else -> error("Unknown photo source: $ref")
-            } ?: error("Cannot decode $ref")
+            }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (bounds.outWidth / sample > MAX_WIDTH) sample *= 2
+        val options =
+            BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inSampleSize = sample
+            }
+        val decoded = open { BitmapFactory.decodeStream(it, null, options) } ?: error("Cannot decode $ref")
         if (!FLIP_HORIZONTAL) return decoded
         val flip = Matrix().apply { preScale(-1f, 1f) }
         val flipped = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, flip, true)
@@ -78,7 +89,9 @@ object PanoramaSphere {
      * Creates the sphere entity at the parent's origin. [yawOffsetDeg] turns the photo. Call from
      * the coroutine that SpatialView gives to `initial`.
      */
-    suspend fun create(context: Context, ref: String, yawOffsetDeg: Float): Entity {
+    class Built(val entity: Entity, val texture: TextureResource)
+
+    suspend fun create(context: Context, ref: String, yawOffsetDeg: Float): Built {
         val texture = TextureResource.create(loadBitmap(context, ref))
         val material =
             UnlitMaterial.create(BlendingMode.OPAQUE).apply {
@@ -91,12 +104,14 @@ object PanoramaSphere {
             MeshResource.createSphere(
                 SphereOption(RADIUS_M).setTopology(PrimitiveSphereTopology.LATLON).setName("panorama")
             )
-        return Entity().apply {
-            components.set(ModelComponent(mesh, material))
-            components[TransformComponent::class.java]?.apply {
-                setPosition(Vector3(0f, 0f, 0f))
-                setEulerAngles(EulerAngles(0f, yawOffsetDeg, 0f))
+        val entity =
+            Entity().apply {
+                components.set(ModelComponent(mesh, material))
+                components[TransformComponent::class.java]?.apply {
+                    setPosition(Vector3(0f, 0f, 0f))
+                    setEulerAngles(EulerAngles(0f, yawOffsetDeg, 0f))
+                }
             }
-        }
+        return Built(entity, texture)
     }
 }

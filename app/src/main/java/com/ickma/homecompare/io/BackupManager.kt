@@ -20,6 +20,8 @@ object BackupManager {
     private const val JSON_ENTRY = "home_compare.json"
     private val SAFE_PHOTO = Regex("^panoramas/[A-Za-z0-9-]{1,64}\\.jpg$")
     private const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
+    private const val MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
+    private const val MAX_ENTRIES = 2000
 
     data class Result(val homes: Int, val photos: Int)
 
@@ -27,7 +29,11 @@ object BackupManager {
         withContext(Dispatchers.IO) {
             val data = HomeRepository.data.value
             var photos = 0
-            val out = context.contentResolver.openOutputStream(target, "wt") ?: error("Cannot write the file")
+            // Some storage apps do not accept "wt". The picker makes a new empty file, so "w" is safe.
+            val out =
+                runCatching { context.contentResolver.openOutputStream(target, "wt") }.getOrNull()
+                    ?: context.contentResolver.openOutputStream(target, "w")
+                    ?: error("Cannot write the file")
             ZipOutputStream(out.buffered()).use { zip ->
                 zip.putNextEntry(ZipEntry(JSON_ENTRY))
                 zip.write(JsonCodec.encode(data).toByteArray())
@@ -49,23 +55,32 @@ object BackupManager {
 
     suspend fun import(context: Context, source: Uri): Result =
         withContext(Dispatchers.IO) {
-            val staging = File(context.cacheDir, "backup-import").apply { deleteRecursively(); mkdirs() }
+            // A new folder for each import, so two imports cannot mix their files.
+            val staging = File(context.cacheDir, "backup-import-${System.nanoTime()}").apply { mkdirs() }
             var json: String? = null
             val photoNames = mutableListOf<String>()
             try {
                 val input = context.contentResolver.openInputStream(source) ?: error("Cannot open the file")
+                var total = 0L
+                var entries = 0
                 ZipInputStream(input.buffered()).use { zip ->
                     while (true) {
                         val entry = zip.nextEntry ?: break
+                        if (++entries > MAX_ENTRIES) throw IllegalArgumentException("The backup has too many files.")
                         when {
                             entry.isDirectory -> Unit
-                            entry.name == JSON_ENTRY -> json = String(readLimited(zip), Charsets.UTF_8)
+                            entry.name == JSON_ENTRY -> {
+                                val bytes = java.io.ByteArrayOutputStream()
+                                total += copyLimited(zip, bytes)
+                                json = bytes.toString(Charsets.UTF_8.name())
+                            }
                             SAFE_PHOTO.matches(entry.name) -> {
                                 val name = entry.name.removePrefix("panoramas/")
-                                File(staging, name).writeBytes(readLimited(zip))
-                                photoNames += name
+                                File(staging, name).outputStream().buffered().use { total += copyLimited(zip, it) }
+                                if (name !in photoNames) photoNames += name
                             }
                         }
+                        if (total > MAX_TOTAL_BYTES) throw IllegalArgumentException("The backup is too large.")
                         zip.closeEntry()
                     }
                 }
@@ -80,8 +95,8 @@ object BackupManager {
             }
         }
 
-    private fun readLimited(zip: ZipInputStream): ByteArray {
-        val buf = java.io.ByteArrayOutputStream()
+    /** Copies one zip entry and returns its size. Stops at [MAX_ENTRY_BYTES]. */
+    private fun copyLimited(zip: ZipInputStream, out: java.io.OutputStream): Long {
         val chunk = ByteArray(64 * 1024)
         var total = 0L
         while (true) {
@@ -89,8 +104,8 @@ object BackupManager {
             if (n < 0) break
             total += n
             if (total > MAX_ENTRY_BYTES) throw IllegalArgumentException("A file in the backup is too large.")
-            buf.write(chunk, 0, n)
+            out.write(chunk, 0, n)
         }
-        return buf.toByteArray()
+        return total
     }
 }

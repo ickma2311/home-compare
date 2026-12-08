@@ -28,6 +28,20 @@ object HomeRepository {
     private val _data = MutableStateFlow(AppData())
     val data: StateFlow<AppData> = _data.asStateFlow()
 
+    /** Goes up by 1 when all data is replaced (backup load). Text fields use it to drop old input. */
+    private val _generation = MutableStateFlow(0)
+    val generation: StateFlow<Int> = _generation.asStateFlow()
+
+    /**
+     * Set when the saved data file could not be read at start. The app then shows demo data and
+     * does not write over the file until the user changes something. A copy stays in [badCopy].
+     */
+    private val _loadProblem = MutableStateFlow<String?>(null)
+    val loadProblem: StateFlow<String?> = _loadProblem.asStateFlow()
+
+    /** Scope for work that must finish even when a window or activity closes. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private var filesDir: File? = null
     private var appContext: Context? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -43,28 +57,56 @@ object HomeRepository {
         filesDir = dir
         File(dir, PANORAMA_DIR).mkdirs()
         val file = File(dir, DATA_FILE)
+        var saveNow = true
         _data.value =
             if (file.exists()) {
-                runCatching { JsonCodec.decode(file.readText()) }
-                    .onFailure { Log.e(TAG, "Cannot read $DATA_FILE, keeping a copy and starting fresh", it) }
-                    .getOrElse {
-                        file.copyTo(File(dir, "$DATA_FILE.bad"), overwrite = true)
-                        DemoData.create(System.currentTimeMillis())
-                    }
+                try {
+                    JsonCodec.decode(file.readText())
+                } catch (e: Exception) {
+                    // Keep every bad file (with a time stamp) so that no data is lost.
+                    val copy = File(dir, "$DATA_FILE.bad-${System.currentTimeMillis()}")
+                    runCatching { file.copyTo(copy, overwrite = false) }
+                    Log.e(TAG, "Cannot read $DATA_FILE, kept a copy as ${copy.name}", e)
+                    _loadProblem.value =
+                        "Your saved homes could not be read (${e.message ?: "unknown error"}). " +
+                            "The app shows demo homes. A copy of the old file is kept. Load a backup to restore your homes."
+                    saveNow = false
+                    DemoData.create(System.currentTimeMillis())
+                }
             } else {
-                DemoData.create(System.currentTimeMillis())
+                // First start of this version. Keep the notes of version 0.1.0, if any.
+                val legacy = context.getSharedPreferences(LegacyNotes.PREFS, Context.MODE_PRIVATE)
+                LegacyNotes.merge(DemoData.create(System.currentTimeMillis()), legacy.getString(LegacyNotes.KEY, null))
             }
         scope.launch {
             for (ignored in saveRequests) writeNow()
         }
-        requestSave()
+        if (saveNow) requestSave()
+        scope.launch { deleteUnusedPhotos() }
     }
 
+    /** Removes photo files that no room uses (for example after an import that stopped half way). */
+    private fun deleteUnusedPhotos() {
+        val dir = File(filesDir ?: return, PANORAMA_DIR)
+        val used = _data.value.homes.flatMap { h -> h.rooms.mapNotNull { panoramaFile(it.panorama)?.name } }.toSet()
+        val cutoff = System.currentTimeMillis() - 10 * 60_000L // Do not touch a file that an import writes now.
+        dir.listFiles()?.filter { it.isFile && it.name !in used && it.lastModified() < cutoff }?.forEach {
+            Log.i(TAG, "Deleting unused photo ${it.name}")
+            it.delete()
+        }
+    }
+
+    fun clearLoadProblem() {
+        _loadProblem.value = null
+    }
+
+    /** The photo file of a `file:` reference. Null for assets and for any path outside the photo folder. */
     fun panoramaFile(ref: String): File? {
-        if (!ref.startsWith("file:")) return null
-        val rel = ref.removePrefix("file:")
+        if (!ref.startsWith("file:") || !JsonCodec.isSafePanorama(ref)) return null
         val dir = filesDir ?: return null
-        return File(dir, rel)
+        val photoDir = File(dir, PANORAMA_DIR).canonicalFile
+        val file = File(dir, ref.removePrefix("file:")).canonicalFile
+        return if (file.parentFile == photoDir) file else null
     }
 
     fun newPanoramaRef(): Pair<String, File> {
@@ -82,11 +124,12 @@ object HomeRepository {
         val text = JsonCodec.encode(_data.value)
         val tmp = File(dir, "$DATA_FILE.tmp")
         runCatching {
-                tmp.writeText(text)
-                if (!tmp.renameTo(File(dir, DATA_FILE))) {
-                    File(dir, DATA_FILE).writeText(text)
-                    tmp.delete()
+                // Write, flush to disk, then rename: a crash leaves either the old or the new file.
+                java.io.FileOutputStream(tmp).use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                    out.fd.sync()
                 }
+                if (!tmp.renameTo(File(dir, DATA_FILE))) error("Cannot rename ${tmp.name}")
             }
             .onFailure { Log.e(TAG, "Save failed", it) }
     }
@@ -235,6 +278,7 @@ object HomeRepository {
     fun replaceAll(newData: AppData) {
         val old = _data.value
         change { newData }
+        _generation.update { it + 1 }
         val used = newData.homes.flatMap { h -> h.rooms.map { it.panorama } }.toSet()
         old.homes.flatMap { h -> h.rooms.map { it.panorama } }.filterNot { it in used }.forEach { panoramaFile(it)?.delete() }
         val ctx = appContext ?: return

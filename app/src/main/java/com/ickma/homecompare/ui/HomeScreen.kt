@@ -90,7 +90,9 @@ fun HomeScreen(homeId: String?, modifier: Modifier = Modifier) {
 
 @Composable
 private fun TextInput(label: String, initial: String, key: Any, placeholder: String = "", digits: Boolean = false, decimal: Boolean = false, onChange: (String) -> Unit) {
-    var text by remember(key) { mutableStateOf(initial) }
+    // After a backup load the stored value is new: drop what the field holds.
+    val generation by HomeRepository.generation.collectAsStateWithLifecycle()
+    var text by remember(key, generation) { mutableStateOf(initial) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FieldLabel(label)
         TextField(
@@ -205,8 +207,18 @@ private fun RoomsTab(home: Home) {
     home.rooms.forEachIndexed { i, room ->
         Section("Room ${i + 1}") {
             TextInput("Name", room.name, room.id, "Room name") { v -> HomeRepository.renameRoom(home.id, room.id, v) }
-            val pins = home.pins.count { it.roomId == room.id }
+            val roomPins = home.pins.filter { it.roomId == room.id }
+            val pins = roomPins.size
             Text("$pins pin${if (pins == 1) "" else "s"} in this room" + (DemoData.credits[room.panorama]?.let { " · Photo: $it" } ?: ""), fontSize = 14.sp, color = Palette.faint)
+            roomPins.forEachIndexed { n, pin ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+                    Column(Modifier.weight(1f)) {
+                        TextInput("Pin ${n + 1}", pin.text, pin.id, "What is here?") { v -> HomeRepository.updatePin(home.id, pin.id) { it.copy(text = v) } }
+                    }
+                    DangerButton("Delete pin", { HomeRepository.deletePin(home.id, pin.id) })
+                }
+            }
+            var confirmDelete by remember(room.id) { mutableStateOf(false) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 PrimaryButton("Tour", { scope.launch { Nav.tour(nav, home.id, room.id) } })
                 PlainButton("Turn ⟲", { HomeRepository.turnRoom(home.id, room.id, -30f) })
@@ -214,7 +226,17 @@ private fun RoomsTab(home: Home) {
                 PlainButton("▲", { HomeRepository.moveRoom(home.id, room.id, up = true) }, enabled = i > 0)
                 PlainButton("▼", { HomeRepository.moveRoom(home.id, room.id, up = false) }, enabled = i < home.rooms.size - 1)
                 Spacer(Modifier.weight(1f))
-                DangerButton("Delete", { HomeRepository.deleteRoom(home.id, room.id) })
+                if (!confirmDelete) PlainButton("Delete room", { confirmDelete = true })
+            }
+            if (confirmDelete) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Delete ${room.name}, its photo and its $pins pins?", fontSize = 16.sp, color = Palette.warn, modifier = Modifier.weight(1f))
+                    DangerButton("Delete", {
+                        confirmDelete = false
+                        HomeRepository.deleteRoom(home.id, room.id)
+                    })
+                    PlainButton("Cancel", { confirmDelete = false })
+                }
             }
         }
     }
@@ -225,7 +247,8 @@ private fun ChecklistTab(home: Home, data: AppData) {
     val context = LocalContext.current
     val nav = LocalSpatialNavigator.current
     val (done, total) = HomeQuery.score(home, data.checklist)
-    var notes by remember(home.id) { mutableStateOf(home.notes) }
+    val generation by HomeRepository.generation.collectAsStateWithLifecycle()
+    var notes by remember(home.id, generation) { mutableStateOf(home.notes) }
 
     Section("My rating") {
         StarRating(home.rating, { HomeRepository.setRating(home.id, it) })
