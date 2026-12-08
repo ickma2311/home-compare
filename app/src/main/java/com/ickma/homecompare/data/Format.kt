@@ -34,6 +34,9 @@ object Format {
     fun facts(home: Home, settings: Settings): String =
         listOf(beds(home), baths(home), size(home, settings)).filter { it.isNotBlank() }.joinToString(" · ")
 
+    /** "1 pin", "2 pins". */
+    fun pins(count: Int): String = if (count == 1) "1 pin" else "$count pins"
+
     fun stars(rating: Int): String = if (rating <= 0) "Not rated" else "★".repeat(rating) + "☆".repeat(5 - rating)
 
     fun dateTime(millis: Long): String =

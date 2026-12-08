@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.ickma.homecompare.data.Format
 import com.ickma.homecompare.data.Home
 import com.ickma.homecompare.data.HomeRepository
+import com.ickma.homecompare.data.TourState
 import com.ickma.homecompare.data.Visit
 import com.ickma.homecompare.io.ExternalActions
 import com.ickma.homecompare.io.VisitReminders
@@ -75,6 +77,15 @@ fun VisitEditor(home: Home) {
     var email by remember(home.id, current) { mutableStateOf(current?.email ?: "") }
     var note by remember(home.id, current) { mutableStateOf(current?.note ?: "") }
     var reminder by remember(home.id, current) { mutableStateOf<Int?>(if (current == null) 60 else current.reminderMinutesBefore) }
+
+    // Typed text that is not saved yet. A 360 tour does not close this window while it is there.
+    val unsaved =
+        name != (current?.contactName ?: "") || phone != (current?.phone ?: "") ||
+            email != (current?.email ?: "") || note != (current?.note ?: "")
+    DisposableEffect(home.id, unsaved) {
+        TourState.setUnsavedDraft(home.id, unsaved)
+        onDispose { TourState.setUnsavedDraft(home.id, false) }
+    }
 
     Section(if (current == null) "Plan a visit" else "Visit: ${Format.dateTime(current.atMillis)}") {
         Text(

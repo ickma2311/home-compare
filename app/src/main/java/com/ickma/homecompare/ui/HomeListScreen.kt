@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +48,8 @@ import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import kotlinx.coroutines.launch
 
+private const val TAG = "HomeCompare/List"
+
 /** Main window: all homes with search, filter, sort and favorites. */
 @Composable
 fun HomeListScreen(modifier: Modifier = Modifier) {
@@ -54,6 +58,31 @@ fun HomeListScreen(modifier: Modifier = Modifier) {
     val target by TourState.target.collectAsStateWithLifecycle()
     val nav = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
+
+    // During a 360 tour the home list is minimized, so it does not cover the room. It comes back
+    // when the user leaves the room, or taps "Home list" on the room panel.
+    LaunchedEffect(nav) {
+        // True from the first try to minimize. The result of the call is not used for the
+        // restore: a restore of a window that shows is harmless.
+        var minimizeTried = false
+        fun minimize() {
+            if (!HomeRepository.data.value.settings.minimizeListInTour) return
+            minimizeTried = true
+            val ok = runCatching { nav.minimizeWindowContainer() }.getOrDefault(false)
+            Log.i(TAG, "Home list minimize for the tour: $ok")
+        }
+        fun restore(why: String) {
+            minimizeTried = false
+            val ok = runCatching { nav.restoreWindowContainer() }.getOrDefault(false)
+            Log.i(TAG, "Home list restore ($why): $ok")
+        }
+        launch { TourState.listRequests.collect { restore("asked by the room panel") } }
+        // A new tour from the list or a window while the user is in a room: hide the list again.
+        launch { TourState.tourStarts.collect { if (TourState.inRoom.value) minimize() } }
+        TourState.inRoom.collect { nowInRoom ->
+            if (nowInRoom) minimize() else if (minimizeTried) restore("after the tour")
+        }
+    }
 
     var filter by remember { mutableStateOf(HomeFilter()) }
     var sort by remember { mutableStateOf(SortKey.RECENT) }

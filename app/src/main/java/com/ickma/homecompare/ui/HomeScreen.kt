@@ -209,7 +209,7 @@ private fun RoomsTab(home: Home) {
             TextInput("Name", room.name, room.id, "Room name") { v -> HomeRepository.renameRoom(home.id, room.id, v) }
             val roomPins = home.pins.filter { it.roomId == room.id }
             val pins = roomPins.size
-            Text("$pins pin${if (pins == 1) "" else "s"} in this room" + (DemoData.credits[room.panorama]?.let { " · Photo: $it" } ?: ""), fontSize = 14.sp, color = Palette.faint)
+            Text("${Format.pins(pins)} in this room" + (DemoData.credits[room.panorama]?.let { " · Photo: $it" } ?: ""), fontSize = 14.sp, color = Palette.faint)
             roomPins.forEachIndexed { n, pin ->
                 var confirmPin by remember(pin.id) { mutableStateOf(false) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
@@ -236,7 +236,7 @@ private fun RoomsTab(home: Home) {
             }
             if (confirmDelete) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Delete ${room.name}, its photo and its $pins pins?", fontSize = 16.sp, color = Palette.warn, modifier = Modifier.weight(1f))
+                    Text("Delete ${room.name}, its photo and its ${Format.pins(pins)}?", fontSize = 16.sp, color = Palette.warn, modifier = Modifier.weight(1f))
                     DangerButton("Delete", {
                         confirmDelete = false
                         HomeRepository.deleteRoom(home.id, room.id)
