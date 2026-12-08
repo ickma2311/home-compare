@@ -49,3 +49,8 @@ Two separate review agents checked the code (13 findings, then 7 on the fixes). 
 1. Start the emulator: `./start-emulator.sh` in the emulator folder.
 2. Install: `<emulator folder>/system-images/platform-tools/adb install -r app-debug.apk`.
 3. Open "Home Compare" from the app library, or `adb shell am start -n com.ickma.homecompare/.platform.LaunchActivity`.
+
+## Version 0.2.1 (fixes from the demo video review, Mission Control ticket 4)
+- 360 photo import: the 0.2.0 import treated the empty result of a bounds-only decode as "Cannot open the file.", so every import failed. 0.2.1 copies the picked file to a temp file in the picker activity (while the read grant holds), then decodes from that file. Unit tests: `PanoramaImporterTest`.
+- Room panel: center moved from 0.55 m down / 0.9 m away (about 31 degrees down) to 0.22 m down / 1.0 m away (about 12 degrees down). The pin row is now the first row under the title.
+- Visit reminder chips scroll sideways (the last chip was squeezed into a thin pill).
