@@ -19,7 +19,12 @@ object JsonCodec {
             "settings",
             JSONObject()
                 .put("areaUnit", data.settings.areaUnit.name)
-                .put("currencySymbol", data.settings.currencySymbol),
+                .put("currencySymbol", data.settings.currencySymbol)
+                .put("lookSpeedDegPerSec", data.settings.lookSpeedDegPerSec.toDouble())
+                .put("photoFadeMs", data.settings.photoFadeMs)
+                .put("pinLabelScale", data.settings.pinLabelScale.toDouble())
+                .put("closeHomeWindowInTour", data.settings.closeHomeWindowInTour)
+                .put("minimizeListInTour", data.settings.minimizeListInTour),
         )
         root.put(
             "checklist",
@@ -49,6 +54,12 @@ object JsonCodec {
             Settings(
                 areaUnit = enumOr(s.optString("areaUnit"), AreaUnit.SQFT),
                 currencySymbol = s.optString("currencySymbol", "$").ifBlank { "$" },
+                lookSpeedDegPerSec =
+                    TourSettings.lookSpeed(s.optDouble("lookSpeedDegPerSec", TourSettings.LOOK_SPEED_DEFAULT.toDouble()).toFloat()),
+                photoFadeMs = TourSettings.fadeMs(s.optInt("photoFadeMs", TourSettings.FADE_DEFAULT_MS)),
+                pinLabelScale = TourSettings.pinScale(s.optDouble("pinLabelScale", TourSettings.PIN_SCALE_DEFAULT.toDouble()).toFloat()),
+                closeHomeWindowInTour = s.optBoolean("closeHomeWindowInTour", true),
+                minimizeListInTour = s.optBoolean("minimizeListInTour", true),
             )
         val checklist =
             root.optJSONArray("checklist").objects().mapNotNull { o ->

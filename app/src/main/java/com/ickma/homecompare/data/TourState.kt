@@ -1,6 +1,8 @@
 package com.ickma.homecompare.data
 
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -20,5 +22,26 @@ object TourState {
 
     fun setInRoom(value: Boolean) {
         _inRoom.value = value
+    }
+
+    /** The room panel asks the home list window to show again (it is minimized during a tour). */
+    private val _listRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val listRequests: SharedFlow<Unit> = _listRequests
+
+    fun requestHomeList() {
+        _listRequests.tryEmit(Unit)
+    }
+
+    /** A home and the room of it that a tour shows. [room] is null when the home has no rooms. */
+    data class Place(val home: Home, val room: Room?)
+
+    /**
+     * The home and room for [target]. A room id that the home does not have (or no room id) gives
+     * the first room. Without a target, [fallbackHomeId] is the home. Null when the home is gone.
+     */
+    fun resolve(data: AppData, target: Target?, fallbackHomeId: String?): Place? {
+        val home = data.home(target?.homeId ?: fallbackHomeId) ?: return null
+        val room = home.rooms.firstOrNull { it.id == target?.roomId } ?: home.rooms.firstOrNull()
+        return Place(home, room)
     }
 }

@@ -3,6 +3,7 @@ package com.ickma.homecompare.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,15 +25,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ickma.homecompare.data.AreaUnit
 import com.ickma.homecompare.data.ChecklistItem
 import com.ickma.homecompare.data.DemoData
+import com.ickma.homecompare.data.Format
 import com.ickma.homecompare.data.HomeRepository
+import com.ickma.homecompare.data.TourSettings
 import com.ickma.homecompare.io.ShareSheet
 import com.ickma.homecompare.platform.PickerActivity
+import com.pico.spatial.ui.design.Checkbox
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
 
 private val CURRENCIES = listOf("$", "€", "£", "¥", "₹")
 
-/** Settings window: checklist items, units, backup and credits. */
+/** Settings window: checklist items, units, 360 tour, backup and credits. */
 @Composable
 fun SettingsScreen(modifier: Modifier = Modifier) {
     val data by HomeRepository.data.collectAsStateWithLifecycle()
@@ -78,6 +82,52 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             SegmentRow(CURRENCIES, data.settings.currencySymbol, { it }, {
                 HomeRepository.setSettings(data.settings.copy(currencySymbol = it))
             })
+        }
+
+        Section("360 tour") {
+            val tour = data.settings
+            FieldLabel("\"Look around\" speed")
+            Stepper(
+                "${Format.trim(tour.lookSpeedDegPerSec.toDouble())} degrees per second",
+                { HomeRepository.setSettings(tour.copy(lookSpeedDegPerSec = TourSettings.stepLookSpeed(tour.lookSpeedDegPerSec, up = false))) },
+                { HomeRepository.setSettings(tour.copy(lookSpeedDegPerSec = TourSettings.stepLookSpeed(tour.lookSpeedDegPerSec, up = true))) },
+                minusEnabled = tour.lookSpeedDegPerSec > TourSettings.LOOK_SPEED_MIN,
+                plusEnabled = tour.lookSpeedDegPerSec < TourSettings.LOOK_SPEED_MAX,
+            )
+            Text(
+                "A full turn takes ${TourSettings.fullTurnSeconds(tour.lookSpeedDegPerSec)} seconds. " +
+                    "\"Look around\" turns the room around you. Use a low speed for comfort.",
+                fontSize = 14.sp,
+                color = Palette.faint,
+            )
+            FieldLabel("Fade between 360 photos")
+            Stepper(
+                if (tour.photoFadeMs == 0) "Off" else "${Format.trim(tour.photoFadeMs / 1000.0)} seconds",
+                { HomeRepository.setSettings(tour.copy(photoFadeMs = TourSettings.stepFadeMs(tour.photoFadeMs, up = false))) },
+                { HomeRepository.setSettings(tour.copy(photoFadeMs = TourSettings.stepFadeMs(tour.photoFadeMs, up = true))) },
+                minusEnabled = tour.photoFadeMs > TourSettings.FADE_MIN_MS,
+                plusEnabled = tour.photoFadeMs < TourSettings.FADE_MAX_MS,
+            )
+            Text("Off: the new photo shows at once. The old photo stays until the new one is ready.", fontSize = 14.sp, color = Palette.faint)
+            FieldLabel("Pin label size")
+            Stepper(
+                "${Format.trim(tour.pinLabelScale.toDouble())} ×",
+                { HomeRepository.setSettings(tour.copy(pinLabelScale = TourSettings.stepPinScale(tour.pinLabelScale, up = false))) },
+                { HomeRepository.setSettings(tour.copy(pinLabelScale = TourSettings.stepPinScale(tour.pinLabelScale, up = true))) },
+                minusEnabled = tour.pinLabelScale > TourSettings.PIN_SCALE_MIN,
+                plusEnabled = tour.pinLabelScale < TourSettings.PIN_SCALE_MAX,
+            )
+            FieldLabel("Windows during a tour")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = tour.closeHomeWindowInTour, onCheckedChange = { HomeRepository.setSettings(tour.copy(closeHomeWindowInTour = it)) })
+                Spacer(Modifier.width(12.dp))
+                Text("Close the window of a home when its tour starts", fontSize = 16.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = tour.minimizeListInTour, onCheckedChange = { HomeRepository.setSettings(tour.copy(minimizeListInTour = it)) })
+                Spacer(Modifier.width(12.dp))
+                Text("Minimize the home list during a tour", fontSize = 16.sp)
+            }
         }
 
         Section("Backup") {

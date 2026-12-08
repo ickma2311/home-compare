@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -129,3 +130,13 @@ fun FieldLabel(text: String) {
 
 @Composable
 fun RowScope.Spacer1() = androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+
+/** A value with a minus and a plus button. */
+@Composable
+fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit, minusEnabled: Boolean = true, plusEnabled: Boolean = true) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PlainButton("−", onMinus, Modifier.width(64.dp), enabled = minusEnabled)
+        Text(value, fontSize = 18.sp, modifier = Modifier.width(260.dp))
+        PlainButton("+", onPlus, Modifier.width(64.dp), enabled = plusEnabled)
+    }
+}

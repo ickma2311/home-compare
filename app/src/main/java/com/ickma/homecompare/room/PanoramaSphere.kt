@@ -86,19 +86,30 @@ object PanoramaSphere {
     }
 
     /**
-     * Creates the sphere entity at the parent's origin. [yawOffsetDeg] turns the photo. Call from
-     * the coroutine that SpatialView gives to `initial`.
+     * A sphere entity at the parent's origin. [material] is kept so that the room can fade the
+     * photo in ([UnlitMaterial.setOpacity]) and then make it opaque.
      */
-    class Built(val entity: Entity, val texture: TextureResource)
+    class Built(val entity: Entity, val texture: TextureResource, val material: UnlitMaterial)
 
-    suspend fun create(context: Context, ref: String, yawOffsetDeg: Float): Built {
+    /**
+     * Creates the sphere. [yawDeg] turns the photo. With [fadeIn] the material starts transparent
+     * with opacity 0; the caller raises the opacity and then calls [makeOpaque]. Call on the main
+     * thread (the coroutines of SpatialView and LaunchedEffect run there); the photo decodes on IO.
+     */
+    suspend fun create(context: Context, ref: String, yawDeg: Float, fadeIn: Boolean): Built {
         val texture = TextureResource.create(loadBitmap(context, ref))
         val material =
-            UnlitMaterial.create(BlendingMode.OPAQUE).apply {
-                setBaseColorTexture(texture)
-                // Draw the inside faces of the sphere only.
-                setCullingMode(MaterialCullingMode.FRONT)
-                setApplyToneMapping(false)
+            try {
+                UnlitMaterial.create(if (fadeIn) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE).apply {
+                    setBaseColorTexture(texture)
+                    // Draw the inside faces of the sphere only.
+                    setCullingMode(MaterialCullingMode.FRONT)
+                    setApplyToneMapping(false)
+                    if (fadeIn) setOpacity(0f)
+                }
+            } catch (e: Throwable) {
+                runCatching { texture.close() }
+                throw e
             }
         val mesh =
             MeshResource.createSphere(
@@ -109,9 +120,15 @@ object PanoramaSphere {
                 components.set(ModelComponent(mesh, material))
                 components[TransformComponent::class.java]?.apply {
                     setPosition(Vector3(0f, 0f, 0f))
-                    setEulerAngles(EulerAngles(0f, yawOffsetDeg, 0f))
+                    setEulerAngles(EulerAngles(0f, yawDeg, 0f))
                 }
             }
-        return Built(entity, texture)
+        return Built(entity, texture, material)
+    }
+
+    /** Ends a fade: full opacity, opaque blending (so pins and panels always draw on top). */
+    fun makeOpaque(built: Built) {
+        built.material.setOpacity(1f)
+        built.material.setBlendingMode(BlendingMode.OPAQUE)
     }
 }

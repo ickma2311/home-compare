@@ -1,7 +1,5 @@
 package com.ickma.homecompare.room
 
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -9,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -16,13 +15,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,10 +32,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ickma.homecompare.data.Direction
 import com.ickma.homecompare.data.Format
-import com.ickma.homecompare.data.Home
 import com.ickma.homecompare.data.HomeRepository
 import com.ickma.homecompare.data.Pin
-import com.ickma.homecompare.data.Room
+import com.ickma.homecompare.data.TourSettings
 import com.ickma.homecompare.data.TourState
 import com.ickma.homecompare.ui.ChoiceButton
 import com.ickma.homecompare.ui.DangerButton
@@ -46,10 +42,6 @@ import com.ickma.homecompare.ui.Nav
 import com.ickma.homecompare.ui.Palette
 import com.ickma.homecompare.ui.PlainButton
 import com.ickma.homecompare.ui.PrimaryButton
-import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.TransformComponent
-import com.pico.spatial.core.ecs.resource.TextureResource
-import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.pico.spatial.ui.design.Text
@@ -57,29 +49,17 @@ import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import kotlinx.coroutines.launch
-import kotlin.coroutines.cancellation.CancellationException
 
 private const val TAG = "HomeCompare/Room"
-private const val ROOM_PANEL_ID = "room_panel"
-private const val PIN_PREFIX = "pin:"
-
-/** Pin labels float this far from the user, in meters. Closer than the photo, so they stay on top. */
-private const val PIN_DISTANCE_M = 2.5f
-
-/**
- * Position of the room panel, in meters, relative to the eye. 0.2.0 had it at 0.55 m down and
- * 0.9 m away (about 31 degrees below the eye line), so the panel was at the bottom edge of the
- * view and the user had to look down to find "Pin where I look". Now its center is about 12
- * degrees below the eye line: the top rows are in the default view, and the photo in front of
- * the user is still free.
- */
-private const val PANEL_DOWN_M = 0.22f
-private const val PANEL_DISTANCE_M = 1.0f
 
 /** One nudge step of a pin, in degrees. */
 private const val NUDGE_DEG = 5f
 
-/** The immersive room: a 360 photo around the user, pin labels, and a control panel in front. */
+/**
+ * The immersive room: a 360 photo around the user, pin labels, and a control panel in front.
+ * The scene is built one time ([RoomStageState]). A new room, a new pin and a view turn change
+ * it in place.
+ */
 @Composable
 fun RoomStage(initialHomeId: String?, initialRoomId: String?) {
     LaunchedEffect(initialHomeId, initialRoomId) {
@@ -101,131 +81,76 @@ fun RoomStage(initialHomeId: String?, initialRoomId: String?) {
         onDispose { runCatching { hmd.stop() } }
     }
 
+    val context = LocalContext.current
+    val nav = LocalSpatialNavigator.current
+    val stage = remember { RoomStageState(initialHomeId) }
+    DisposableEffect(stage) {
+        stage.start()
+        onDispose { stage.dispose() }
+    }
+    LaunchedEffect(stage) { stage.runFrames() }
+
     val data by HomeRepository.data.collectAsStateWithLifecycle()
     val target by TourState.target.collectAsStateWithLifecycle()
-    val home = data.home(target?.homeId ?: initialHomeId)
-    val room = home?.rooms?.firstOrNull { it.id == target?.roomId } ?: home?.rooms?.firstOrNull()
-    val selectedPin = remember { mutableStateOf<String?>(null) }
-    val message = remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(home?.id, room?.id) { message.value = null }
+    val place = TourState.resolve(data, target, initialHomeId)
+    val home = place?.home
+    val room = place?.room
 
-    // The scene is built again only when the room or the set of pins changes. Pin moves, room
-    // turns and text changes update the scene in place.
-    val roomPins = if (home != null && room != null) home.pins.filter { it.roomId == room.id } else emptyList()
-    key(home?.id, room?.id, room?.panorama, roomPins.map { it.id }) {
-        RoomScene(home, room, roomPins, hmd, selectedPin, message)
-    }
-}
+    // Settings apply at once, also during "Look around".
+    LaunchedEffect(stage, data.settings.lookSpeedDegPerSec) { stage.setLookSpeed(data.settings.lookSpeedDegPerSec) }
+    LaunchedEffect(stage, data.settings.pinLabelScale) { stage.setPinScale(data.settings.pinLabelScale) }
+    val fadeMs = rememberUpdatedState(data.settings.photoFadeMs)
 
-@Composable
-private fun RoomScene(
-    home: Home?,
-    room: Room?,
-    pins: List<Pin>,
-    hmd: HMDTrackingProvider,
-    selectedPin: MutableState<String?>,
-    message: MutableState<String?>,
-) {
-    val context = LocalContext.current
-    val loadError = remember { mutableStateOf(false) }
-    // Filled when the scene is built; used to move things without a new build.
-    var sphere by remember { mutableStateOf<Entity?>(null) }
-    val pinEntities = remember { mutableStateMapOf<String, Entity>() }
-
-    val texture = remember { arrayOfNulls<TextureResource>(1) }
-    val disposed = remember { booleanArrayOf(false) }
-    DisposableEffect(Unit) {
-        onDispose {
-            disposed[0] = true
-            texture[0]?.let(::closeLater)
+    // The tour of a home starts: close the window of that home, so it does not cover the room.
+    // "Home window" on the room panel opens it again.
+    LaunchedEffect(home?.id) {
+        val id = home?.id ?: return@LaunchedEffect
+        if (HomeRepository.data.value.settings.closeHomeWindowInTour) {
+            runCatching { Nav.closeHome(nav, id) }.onFailure { Log.w(TAG, "Cannot close the home window", it) }
         }
     }
+    LaunchedEffect(home?.id, room?.id) {
+        stage.message.value = null
+        stage.selectedPin.value = null
+    }
 
-    // Room turn: set the sphere yaw. Pins are children of the sphere, so they turn with it.
-    val yaw = room?.yawOffsetDeg ?: 0f
-    LaunchedEffect(sphere, yaw) {
-        sphere?.components?.get(TransformComponent::class.java)?.setEulerAngles(EulerAngles(0f, yaw, 0f))
+    // The photo. The old photo stays in the scene until the new one is ready.
+    LaunchedEffect(stage.ready, home?.id, room?.id, room?.panorama) {
+        if (stage.ready) stage.showRoom(context, home?.id, room, fadeMs.value)
     }
-    // Pin moves: set each label position and facing.
-    val geometry = pins.map { Triple(it.id, it.yawDeg, it.pitchDeg) }
-    LaunchedEffect(geometry, pinEntities.size) {
-        geometry.forEach { (id, pinYaw, pinPitch) -> pinEntities[id]?.let { placePin(it, pinYaw, pinPitch) } }
+
+    // Pins and the saved room yaw follow the room whose photo is in the scene.
+    val shown = stage.shown
+    val shownHome = data.home(shown?.homeId)
+    val shownRoom = shownHome?.rooms?.firstOrNull { it.id == shown?.roomId }
+    val pins = if (shownHome != null && shownRoom != null) shownHome.pins.filter { it.roomId == shownRoom.id } else emptyList()
+    LaunchedEffect(shown, shownRoom?.yawOffsetDeg) { shownRoom?.let { stage.setBaseYaw(it.yawOffsetDeg) } }
+    LaunchedEffect(stage.ready, pins.map { Triple(it.id, it.yawDeg, it.pitchDeg) }) {
+        if (stage.ready) stage.setPins(pins)
     }
+    LaunchedEffect(stage.ready, stage.panelHidden) { stage.applyPanelPosition() }
 
     SpatialView(
         attachments = {
-            AttachmentPanel(id = ROOM_PANEL_ID) {
-                RoomPanel(home?.id, room?.id, hmd, selectedPin, message, loadError)
-            }
-            pins.forEach { pin ->
-                AttachmentPanel(id = PIN_PREFIX + pin.id) { PinLabel(home?.id, pin.id, selectedPin) }
-            }
+            // The content reads its data from the stage state and the repository, not from values
+            // captured here. So it stays correct when the SDK keeps a panel between updates.
+            AttachmentPanel(id = ROOM_PANEL_ID) { RoomPanel(stage, hmd) }
+            pins.forEach { pin -> AttachmentPanel(id = PIN_PREFIX + pin.id) { PinLabel(pin.id, stage) } }
         },
+        // After each change of the attachments: put new pin labels in the scene.
+        update = { _, _ -> stage.setPins(pins) },
         initial = { content, attachments ->
-            // Root at eye height. It does not turn, so the panel stays in front of the user.
-            val root = Entity()
-            root.components[TransformComponent::class.java]?.setPosition(Vector3(0f, PanoramaSphere.EYE_HEIGHT_M, 0f))
-            content.addEntity(root)
-
-            val built =
-                if (room == null) {
-                    null
-                } else {
-                    try {
-                        PanoramaSphere.create(context, room.panorama, room.yawOffsetDeg).also {
-                            root.addChild(it.entity)
-                            texture[0] = it.texture
-                            // The scene closed while the photo loaded: free the texture now.
-                            if (disposed[0]) closeLater(it.texture)
-                            Log.i(TAG, "Panorama loaded: ${room.panorama}")
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        // Also catches OutOfMemoryError for a very large photo.
-                        Log.e(TAG, "Panorama failed: ${room.panorama}", e)
-                        loadError.value = true
-                        null
-                    }
-                }
-
-            attachments.entity(ROOM_PANEL_ID)?.apply {
-                components[TransformComponent::class.java]?.setPosition(Vector3(0f, -PANEL_DOWN_M, -PANEL_DISTANCE_M))
-                root.addChild(this)
-            }
-
-            // Pins are children of the sphere, so they turn with the photo.
-            val sphereEntity = built?.entity
-            if (sphereEntity != null) {
-                pins.forEach { pin ->
-                    attachments.entity(PIN_PREFIX + pin.id)?.let { label ->
-                        placePin(label, pin.yawDeg, pin.pitchDeg)
-                        sphereEntity.addChild(label)
-                        pinEntities[pin.id] = label
-                    }
-                }
-            }
-            sphere = sphereEntity
+            stage.build(content, attachments)
+            stage.setPins(pins)
         },
     )
 }
 
-/** Frees a GPU texture a moment after its scene is gone. */
-private fun closeLater(texture: TextureResource) {
-    Handler(Looper.getMainLooper()).postDelayed({ runCatching { texture.close() } }, 2_000)
-}
-
-private fun placePin(label: Entity, yawDeg: Float, pitchDeg: Float) {
-    val p = Direction.toVector(yawDeg, pitchDeg, PIN_DISTANCE_M)
-    label.components[TransformComponent::class.java]?.apply {
-        setPosition(Vector3(p.x, p.y, p.z))
-        // Turn the label to face the user at the center.
-        setEulerAngles(EulerAngles(0f, -yawDeg, 0f))
-    }
-}
-
-/** Yaw and pitch in room coordinates of where the user looks now. Null when the head pose is not known. */
-private fun lookDirection(hmd: HMDTrackingProvider, room: Room): Direction.YawPitch? {
+/**
+ * Yaw and pitch in room coordinates of where the user looks now. [sphereYawDeg] is the full turn
+ * of the photo: the saved room yaw plus the temporary view yaw. Null when the head pose is not known.
+ */
+private fun lookDirection(hmd: HMDTrackingProvider, sphereYawDeg: Float): Direction.YawPitch? {
     val rotation =
         try {
             hmd.latestData?.hmdPose?.rotation
@@ -235,22 +160,23 @@ private fun lookDirection(hmd: HMDTrackingProvider, room: Room): Direction.YawPi
         } ?: return null
     val forward = rotation.rotateVector(Vector3(0f, 0f, -1f))
     val world = Direction.fromVector(forward.x, forward.y, forward.z) ?: return null
-    return Direction.YawPitch(Direction.worldToRoomYaw(world.yawDeg, room.yawOffsetDeg), world.pitchDeg)
+    return Direction.YawPitch(Direction.worldToRoomYaw(world.yawDeg, sphereYawDeg), world.pitchDeg)
 }
 
 @Composable
-private fun PinLabel(homeId: String?, pinId: String, selectedPin: MutableState<String?>) {
+private fun PinLabel(pinId: String, stage: RoomStageState) {
     val data by HomeRepository.data.collectAsStateWithLifecycle()
-    val pin = data.home(homeId)?.pins?.firstOrNull { it.id == pinId } ?: return
-    val selected = selectedPin.value == pinId
+    val pin = data.homes.firstNotNullOfOrNull { h -> h.pins.firstOrNull { it.id == pinId } } ?: return
+    val selected = stage.selectedPin.value == pinId
+    // Sizes are PIN_CONTENT_SCALE (1.5) times the sizes of version 0.2.1.
     Column(
-        Modifier.widthIn(max = 360.dp)
-            .background(if (selected) Color(0xEE1D4ED8) else Color(0xDD111827), RoundedCornerShape(16.dp))
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+        Modifier.widthIn(max = 540.dp)
+            .background(if (selected) Color(0xEE1D4ED8) else Color(0xDD111827), RoundedCornerShape(24.dp))
+            .padding(horizontal = 24.dp, vertical = 15.dp)
     ) {
         Text(
             "📍 " + pin.text.ifBlank { "New pin" },
-            fontSize = 22.sp,
+            fontSize = 33.sp,
             color = Color.White,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
@@ -259,21 +185,31 @@ private fun PinLabel(homeId: String?, pinId: String, selectedPin: MutableState<S
 }
 
 @Composable
-private fun RoomPanel(
-    homeId: String?,
-    roomId: String?,
-    hmd: HMDTrackingProvider,
-    selectedPin: MutableState<String?>,
-    messageState: MutableState<String?>,
-    loadError: MutableState<Boolean>,
-) {
+private fun RoomPanel(stage: RoomStageState, hmd: HMDTrackingProvider) {
     val data by HomeRepository.data.collectAsStateWithLifecycle()
+    val target by TourState.target.collectAsStateWithLifecycle()
     val nav = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val home = data.home(homeId)
-    val room = home?.rooms?.firstOrNull { it.id == roomId }
-    var message by messageState
+    val place = TourState.resolve(data, target, stage.initialHomeId)
+    val home = place?.home
+    val room = place?.room
+    var message by stage.message
+    val selectedPin = stage.selectedPin
+
+    if (stage.panelHidden) {
+        // The panel as a small pill, low in the view. The room is free for a look around.
+        Row(Modifier.width(860.dp), horizontalArrangement = Arrangement.Center) {
+            Row(
+                Modifier.background(Color(0xE6111827), RoundedCornerShape(40.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlainButton("▲ Show", { stage.panelHidden = false })
+                if (stage.looking) PlainButton("■ Stop", { stage.look(false) })
+            }
+        }
+        return
+    }
 
     Column(
         modifier = Modifier.width(860.dp).background(Color(0xE6111827), RoundedCornerShape(28.dp)).padding(24.dp),
@@ -281,11 +217,14 @@ private fun RoomPanel(
     ) {
         if (home == null || room == null) {
             Text("This home has no 360 rooms now.", fontSize = 24.sp, color = Color.White)
-            PrimaryButton("Leave room", { scope.launch { Nav.leaveRoom() } })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryButton("Leave room", { scope.launch { Nav.leaveRoom() } })
+                PlainButton("Home list", { TourState.requestHomeList() })
+            }
             return@Column
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(home.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
@@ -296,22 +235,44 @@ private fun RoomPanel(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            PlainButton("Home list", { TourState.requestHomeList() })
             PlainButton("Home window", { Nav.openHome(nav, home.id) })
             PrimaryButton("Leave", { scope.launch { Nav.leaveRoom() } })
         }
-        if (loadError.value) Text("Cannot show this 360 photo. Delete the room and add the photo again.", fontSize = 16.sp, color = Palette.danger)
+        if (stage.loadError) Text("Cannot show this 360 photo. Delete the room and add the photo again.", fontSize = 16.sp, color = Palette.danger)
 
-        // Pins. First after the title, so "Pin where I look" is near the eye line.
-        val pins = home.pins.filter { it.roomId == room.id }
+        // View: smooth turns, a slow look around, and hide this panel.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            PrimaryButton("📍 Pin where I look", {
-                val dir = lookDirection(hmd, room)
-                val yaw = dir?.yawDeg ?: Direction.worldToRoomYaw(0f, room.yawOffsetDeg)
-                val pitch = dir?.pitchDeg ?: 0f
-                message = if (dir == null) "Head direction not known. The pin is in front. Move it with the arrows." else null
-                selectedPin.value = HomeRepository.addPin(home.id, room.id, yaw, pitch)
-            })
-            Text("${pins.size} pins in this room", fontSize = 16.sp, color = Palette.muted)
+            PlainButton("⟲ Turn left", { stage.turnBy(-TourSettings.TURN_STEP_DEG) })
+            PlainButton("Turn right ⟳", { stage.turnBy(TourSettings.TURN_STEP_DEG) })
+            ChoiceButton(if (stage.looking) "■ Stop" else "▶ Look around", stage.looking, { stage.look(!stage.looking) })
+            Spacer(Modifier.weight(1f))
+            PlainButton("▼ Hide", { stage.panelHidden = true })
+        }
+
+        // Pins. Near the top, so "Pin where I look" is near the eye line.
+        val pins = home.pins.filter { it.roomId == room.id }
+        // A pin needs the photo of this room in the scene (not the old photo during a load).
+        val photoReady = stage.shown == RoomStageState.Shown(home.id, room.id)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton(
+                "📍 Pin where I look",
+                {
+                    // The photo turn is the saved room yaw plus the temporary view yaw.
+                    val sphereYaw = room.yawOffsetDeg + stage.viewYawDeg()
+                    val dir = lookDirection(hmd, sphereYaw)
+                    val yaw = dir?.yawDeg ?: Direction.worldToRoomYaw(0f, sphereYaw)
+                    val pitch = dir?.pitchDeg ?: 0f
+                    message = if (dir == null) "Head direction not known. The pin is in front. Move it with the arrows." else null
+                    selectedPin.value = HomeRepository.addPin(home.id, room.id, yaw, pitch)
+                },
+                enabled = photoReady,
+            )
+            Text(
+                if (stage.loading) "Loading the 360 photo…" else "${Format.pins(pins.size)} in this room",
+                fontSize = 16.sp,
+                color = Palette.muted,
+            )
         }
         message?.let { Text(it, fontSize = 15.sp, color = Palette.warn) }
         if (pins.isNotEmpty()) {
@@ -351,7 +312,6 @@ private fun RoomPanel(
                 }
             }
         }
-
     }
 }
 

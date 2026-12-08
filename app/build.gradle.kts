@@ -12,8 +12,8 @@ android {
         applicationId = "com.ickma.homecompare"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.2.2"
         // PICO OS 6 devices and the PICO Emulator run arm64.
         ndk { abiFilters.add("arm64-v8a") }
     }
