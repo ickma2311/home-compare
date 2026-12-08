@@ -211,11 +211,17 @@ private fun RoomsTab(home: Home) {
             val pins = roomPins.size
             Text("$pins pin${if (pins == 1) "" else "s"} in this room" + (DemoData.credits[room.panorama]?.let { " · Photo: $it" } ?: ""), fontSize = 14.sp, color = Palette.faint)
             roomPins.forEachIndexed { n, pin ->
+                var confirmPin by remember(pin.id) { mutableStateOf(false) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f)) {
                         TextInput("Pin ${n + 1}", pin.text, pin.id, "What is here?") { v -> HomeRepository.updatePin(home.id, pin.id) { it.copy(text = v) } }
                     }
-                    DangerButton("Delete pin", { HomeRepository.deletePin(home.id, pin.id) })
+                    if (!confirmPin) {
+                        PlainButton("Delete pin", { confirmPin = true })
+                    } else {
+                        DangerButton("Delete", { HomeRepository.deletePin(home.id, pin.id) })
+                        PlainButton("Cancel", { confirmPin = false })
+                    }
                 }
             }
             var confirmDelete by remember(room.id) { mutableStateOf(false) }

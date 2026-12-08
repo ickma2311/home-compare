@@ -81,8 +81,11 @@ object HomeRepository {
         scope.launch {
             for (ignored in saveRequests) writeNow()
         }
-        if (saveNow) requestSave()
-        scope.launch { deleteUnusedPhotos() }
+        if (saveNow) {
+            requestSave()
+            // Only when the data is real: after a read failure the old data still needs its photos.
+            scope.launch { deleteUnusedPhotos() }
+        }
     }
 
     /** Removes photo files that no room uses (for example after an import that stopped half way). */
@@ -279,6 +282,7 @@ object HomeRepository {
         val old = _data.value
         change { newData }
         _generation.update { it + 1 }
+        _loadProblem.value = null
         val used = newData.homes.flatMap { h -> h.rooms.map { it.panorama } }.toSet()
         old.homes.flatMap { h -> h.rooms.map { it.panorama } }.filterNot { it in used }.forEach { panoramaFile(it)?.delete() }
         val ctx = appContext ?: return

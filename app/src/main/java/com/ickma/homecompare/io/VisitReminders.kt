@@ -35,9 +35,12 @@ object VisitReminders {
     }
 
     fun sync(context: Context, home: Home) {
+        val at = reminderTime(home)
+        val now = System.currentTimeMillis()
+        // A reminder that is due but not yet delivered (Doze can delay it) stays as it is.
+        if (at != null && at <= now && (home.visit?.atMillis ?: 0L) > now) return
         cancel(context, home.id)
-        val at = reminderTime(home) ?: return
-        if (at <= System.currentTimeMillis()) return
+        if (at == null || at <= now) return
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, home.id))
         Log.i(TAG, "Reminder set for ${home.id} at $at")
@@ -117,7 +120,7 @@ class ReminderReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        // The Application has already loaded the data and set the alarms in onCreate.
-        Log.i("HomeCompare/Remind", "Boot: reminders set again")
+        // Alarms are lost at restart. Setting them is fast, so do it here before the receiver returns.
+        VisitReminders.syncAll(context)
     }
 }

@@ -97,6 +97,7 @@ fun RoomStage(initialHomeId: String?, initialRoomId: String?) {
     val room = home?.rooms?.firstOrNull { it.id == target?.roomId } ?: home?.rooms?.firstOrNull()
     val selectedPin = remember { mutableStateOf<String?>(null) }
     val message = remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(home?.id, room?.id) { message.value = null }
 
     // The scene is built again only when the room or the set of pins changes. Pin moves, room
     // turns and text changes update the scene in place.
@@ -122,10 +123,11 @@ private fun RoomScene(
     val pinEntities = remember { mutableStateMapOf<String, Entity>() }
 
     val texture = remember { arrayOfNulls<TextureResource>(1) }
+    val disposed = remember { booleanArrayOf(false) }
     DisposableEffect(Unit) {
         onDispose {
-            // Free the GPU texture a moment after the old scene is gone.
-            texture[0]?.let { t -> Handler(Looper.getMainLooper()).postDelayed({ runCatching { t.close() } }, 2_000) }
+            disposed[0] = true
+            texture[0]?.let(::closeLater)
         }
     }
 
@@ -163,6 +165,8 @@ private fun RoomScene(
                         PanoramaSphere.create(context, room.panorama, room.yawOffsetDeg).also {
                             root.addChild(it.entity)
                             texture[0] = it.texture
+                            // The scene closed while the photo loaded: free the texture now.
+                            if (disposed[0]) closeLater(it.texture)
                             Log.i(TAG, "Panorama loaded: ${room.panorama}")
                         }
                     } catch (e: CancellationException) {
@@ -194,6 +198,11 @@ private fun RoomScene(
             sphere = sphereEntity
         },
     )
+}
+
+/** Frees a GPU texture a moment after its scene is gone. */
+private fun closeLater(texture: TextureResource) {
+    Handler(Looper.getMainLooper()).postDelayed({ runCatching { texture.close() } }, 2_000)
 }
 
 private fun placePin(label: Entity, yawDeg: Float, pitchDeg: Float) {
@@ -338,6 +347,7 @@ private fun RoomPanel(
 @Composable
 private fun PinEditor(homeId: String, pin: Pin, onDone: () -> Unit) {
     var text by remember(pin.id) { mutableStateOf(pin.text) }
+    var confirmDelete by remember(pin.id) { mutableStateOf(false) }
     Column(
         Modifier.background(Palette.card, RoundedCornerShape(18.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -356,10 +366,14 @@ private fun PinEditor(homeId: String, pin: Pin, onDone: () -> Unit) {
             PlainButton("→", { HomeRepository.updatePin(homeId, pin.id) { it.copy(yawDeg = it.yawDeg + NUDGE_DEG) } })
             PlainButton("↑", { HomeRepository.updatePin(homeId, pin.id) { it.copy(pitchDeg = it.pitchDeg + NUDGE_DEG) } })
             PlainButton("↓", { HomeRepository.updatePin(homeId, pin.id) { it.copy(pitchDeg = it.pitchDeg - NUDGE_DEG) } })
-            DangerButton("Delete pin", {
-                HomeRepository.deletePin(homeId, pin.id)
-                onDone()
-            })
+            if (!confirmDelete) {
+                PlainButton("Delete pin", { confirmDelete = true })
+            } else {
+                DangerButton("Sure? Delete", {
+                    HomeRepository.deletePin(homeId, pin.id)
+                    onDone()
+                })
+            }
             PlainButton("Done", onDone)
         }
     }

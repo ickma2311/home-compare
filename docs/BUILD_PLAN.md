@@ -18,10 +18,16 @@ Tour two or three homes in 360 and compare them side by side in spatial windows:
 | Date | Gate | Scope |
 |---|---|---|
 | 2026-12-17 | M1: first emulator build | 1 or more 360 rooms (Stage) + 1 notes window. **This version (0.1.0).** |
-| 2027-01-03 | M2: compare | Pins on a spot in the room ("no outlet here"), compare window (table of all homes), room switch inside a home, load your own 360 photo from storage. |
+| 2026-12-21 | Real-use set | Chao chose the full real-use set (10 features). **Version 0.2.0 has all 10.** Emulator test by Chao. |
+| 2027-01-03 | M2: compare | Pins on a spot in the room ("no outlet here"), compare window (table of all homes), room switch inside a home, load your own 360 photo from storage. **Done early in 0.2.0.** |
 | 2027-01-17 | M3: AI | Frontier model reads listing text and the notes and makes a pros and cons table (Frontier Models category). Key entered by Chao on the device only. |
 | 2027-01-25 | M4: polish | Floor plan window, sounds, onboarding, emulator video capture, README with testing steps. |
 | 2027-01-31 | Submit | APK, public repo, YouTube video < 3 min, Devpost text. Chao does the final submission. |
+
+## Version 0.2.0 (real-use set) scope
+See README "What works in 0.2.0". Data: one JSON file (`files/home_compare.json`, written to a temp file, synced, then renamed) plus photos in `files/panoramas/`. Reminders: `AlarmManager.setAndAllowWhileIdle`, set again at app start and at boot. File pickers and the notification prompt run in a small `PickerActivity`. Pins are attachment panels, children of the photo sphere, placed from the head direction (`HMDTrackingProvider`); if the head pose is not known, the pin goes in front and the user moves it with arrows.
+
+Two separate review agents checked the code (13 findings, then 7 on the fixes). All are fixed, except one limit: reminders can come some minutes late, because exact alarms need a special permission.
 
 ## Version 0.1.0 (M1) scope
 - Window 1, Home list: 2 demo homes side by side. Price, size, summary, checklist score, first note line. Buttons: Tour in 360, Notes.
