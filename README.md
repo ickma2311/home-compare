@@ -30,7 +30,7 @@ The APK is `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Test on the PICO Emulator
 1. Download PICO Emulator 6.3.0 from https://developer.picoxr.com/resources/ and start it with `./start-emulator.sh`.
-2. `adb install -r app-debug.apk` (use the `adb` in the emulator's `system-images/platform-tools/`).
+2. Download `home-compare-0.2.2-debug.apk` from the [release v0.2.2](https://github.com/ickma2311/home-compare/releases/tag/v0.2.2), or build it (see Build). Then `adb install -r home-compare-0.2.2-debug.apk` (use the `adb` in the emulator's `system-images/platform-tools/`).
 3. Open Home Compare. Two demo homes show. Try: search, Filters, the sort buttons, the ☆ star, **Compare**.
 4. Tap **+ Add home**, fill in the details, then on **360 rooms** add a 360 photo from the device (push one with `adb push photo.jpg /sdcard/Download/`).
 5. Tap **Tour**. The home window closes and the home list minimizes. In the room, tap **Turn right**, then **▶ Look around**, then **▼ Hide** (the room keeps turning; **▲ Show** brings the panel back), then **■ Stop**. Tap **📍 Pin where I look**, type a note, move it with the arrows. Switch rooms or homes (the old photo stays until the new one shows), then **Leave** (the home list comes back).
@@ -39,3 +39,6 @@ The APK is `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Plan
 See [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md). Asset credits: [ASSETS.md](ASSETS.md).
+
+## License
+[MIT](LICENSE). The two demo 360 photos are CC0 (see [ASSETS.md](ASSETS.md)).
