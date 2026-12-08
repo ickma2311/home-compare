@@ -51,6 +51,8 @@ Two separate review agents checked the code (13 findings, then 7 on the fixes). 
 3. Open "Home Compare" from the app library, or `adb shell am start -n com.ickma.homecompare/.platform.LaunchActivity`.
 
 ## Version 0.2.1 (fixes from the demo video review, Mission Control ticket 4)
-- 360 photo import: the 0.2.0 import treated the empty result of a bounds-only decode as "Cannot open the file.", so every import failed. 0.2.1 copies the picked file to a temp file in the picker activity (while the read grant holds), then decodes from that file. Unit tests: `PanoramaImporterTest`.
+- 360 photo import: the 0.2.0 import treated the empty result of a bounds-only decode as "Cannot open the file.", so every import failed. 0.2.1 copies the picked file to a temp file in cache while the picker activity is still open (the read grant holds only then), then decodes from that file. Photos wider than 6144 px decode at half size (or less) before the scale to 4096 x 2048, to limit memory. Old temp copies are deleted at app start. Unit tests: `PanoramaImporterTest`.
 - Room panel: center moved from 0.55 m down / 0.9 m away (about 31 degrees down) to 0.22 m down / 1.0 m away (about 12 degrees down). The pin row is now the first row under the title.
-- Visit reminder chips scroll sideways (the last chip was squeezed into a thin pill).
+- Visit time and reminder rows scroll sideways (the last chip was squeezed into a thin pill).
+- Known limit: the room panel height is fixed for a standing user (eye at 1.6 m). For a seated user it is near the eye line.
+- Debug signing: the 0.2.1 APK uses a new debug key, so it cannot update 0.2.0 in place: uninstall 0.2.0 first (`adb uninstall com.ickma.homecompare`; this deletes app data, so save a backup first).

@@ -17,7 +17,7 @@ Built with the PICO Spatial SDK 6.3.4 (Kotlin) for the PICO Space Program hackat
 10. **Backup and share**: save or load all data and photos as one .zip file. Share a text summary.
 
 ## Changes
-- **0.2.1**: Fix: adding a 360 photo always showed "Cannot open the file." (the size check read the result of a bounds-only decode, which is always empty). The app now copies the picked file into app storage first, then checks and decodes it, and shows a clear message only when the file really cannot be read. The room panel is now just below the eye line (it was at the bottom edge of the view), and "Pin where I look" is the first row under the title. The reminder choices on the Visit tab scroll sideways instead of squeezing the last choice.
+- **0.2.1**: Fix: adding a 360 photo always showed "Cannot open the file." (the size check read the result of a bounds-only decode, which is always empty). The app now copies the picked file into app storage first, then checks and decodes it, and shows a clear message only when the file really cannot be read. The room panel is now just below the eye line (it was at the bottom edge of the view), and "Pin where I look" is the first row under the title. The time and reminder rows on the Visit tab scroll sideways instead of squeezing the last choice. Photos wider than 6144 px decode at a smaller size first, to use less memory. Note: this debug APK has a new signing key, so uninstall 0.2.0 before you install it.
 - **0.2.0**: All 10 real-use features.
 
 ## Build

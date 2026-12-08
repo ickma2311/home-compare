@@ -83,7 +83,11 @@ fun VisitEditor(home: Home) {
             color = Palette.muted,
         )
         DatePicker(onDateSelected = {}, state = dateState)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FieldLabel("Time")
             PlainButton("−1 h", { hour = (hour + 23) % 24 })
             PlainButton("−15 min", {
