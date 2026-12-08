@@ -1,9 +1,11 @@
 package com.ickma.homecompare.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,7 +83,11 @@ fun VisitEditor(home: Home) {
             color = Palette.muted,
         )
         DatePicker(onDateSelected = {}, state = dateState)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FieldLabel("Time")
             PlainButton("−1 h", { hour = (hour + 23) % 24 })
             PlainButton("−15 min", {
@@ -98,7 +104,12 @@ fun VisitEditor(home: Home) {
             })
             PlainButton("+1 h", { hour = (hour + 1) % 24 })
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Scrolls sideways: in a narrow window the last chip was squeezed into a thin pill (0.2.0).
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FieldLabel("Reminder")
             REMINDER_CHOICES.forEach { m -> ChoiceButton(reminderLabel(m), reminder == m, { reminder = m }) }
         }

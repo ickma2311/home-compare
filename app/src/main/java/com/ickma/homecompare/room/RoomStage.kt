@@ -66,6 +66,16 @@ private const val PIN_PREFIX = "pin:"
 /** Pin labels float this far from the user, in meters. Closer than the photo, so they stay on top. */
 private const val PIN_DISTANCE_M = 2.5f
 
+/**
+ * Position of the room panel, in meters, relative to the eye. 0.2.0 had it at 0.55 m down and
+ * 0.9 m away (about 31 degrees below the eye line), so the panel was at the bottom edge of the
+ * view and the user had to look down to find "Pin where I look". Now its center is about 12
+ * degrees below the eye line: the top rows are in the default view, and the photo in front of
+ * the user is still free.
+ */
+private const val PANEL_DOWN_M = 0.22f
+private const val PANEL_DISTANCE_M = 1.0f
+
 /** One nudge step of a pin, in degrees. */
 private const val NUDGE_DEG = 5f
 
@@ -180,7 +190,7 @@ private fun RoomScene(
                 }
 
             attachments.entity(ROOM_PANEL_ID)?.apply {
-                components[TransformComponent::class.java]?.setPosition(Vector3(0f, -0.55f, -0.9f))
+                components[TransformComponent::class.java]?.setPosition(Vector3(0f, -PANEL_DOWN_M, -PANEL_DISTANCE_M))
                 root.addChild(this)
             }
 
@@ -291,6 +301,31 @@ private fun RoomPanel(
         }
         if (loadError.value) Text("Cannot show this 360 photo. Delete the room and add the photo again.", fontSize = 16.sp, color = Palette.danger)
 
+        // Pins. First after the title, so "Pin where I look" is near the eye line.
+        val pins = home.pins.filter { it.roomId == room.id }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton("📍 Pin where I look", {
+                val dir = lookDirection(hmd, room)
+                val yaw = dir?.yawDeg ?: Direction.worldToRoomYaw(0f, room.yawOffsetDeg)
+                val pitch = dir?.pitchDeg ?: 0f
+                message = if (dir == null) "Head direction not known. The pin is in front. Move it with the arrows." else null
+                selectedPin.value = HomeRepository.addPin(home.id, room.id, yaw, pitch)
+            })
+            Text("${pins.size} pins in this room", fontSize = 16.sp, color = Palette.muted)
+        }
+        message?.let { Text(it, fontSize = 15.sp, color = Palette.warn) }
+        if (pins.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pins.forEach { p ->
+                    ChoiceButton(p.text.ifBlank { "New pin" }.take(16), selectedPin.value == p.id, {
+                        selectedPin.value = if (selectedPin.value == p.id) null else p.id
+                    })
+                }
+            }
+        }
+        val pin = pins.firstOrNull { it.id == selectedPin.value }
+        if (pin != null) PinEditor(home.id, pin, onDone = { selectedPin.value = null })
+
         // Rooms of this home.
         if (home.rooms.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -317,30 +352,6 @@ private fun RoomPanel(
             }
         }
 
-        // Pins.
-        val pins = home.pins.filter { it.roomId == room.id }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            PrimaryButton("📍 Pin where I look", {
-                val dir = lookDirection(hmd, room)
-                val yaw = dir?.yawDeg ?: Direction.worldToRoomYaw(0f, room.yawOffsetDeg)
-                val pitch = dir?.pitchDeg ?: 0f
-                message = if (dir == null) "Head direction not known. The pin is in front. Move it with the arrows." else null
-                selectedPin.value = HomeRepository.addPin(home.id, room.id, yaw, pitch)
-            })
-            Text("${pins.size} pins in this room", fontSize = 16.sp, color = Palette.muted)
-        }
-        message?.let { Text(it, fontSize = 15.sp, color = Palette.warn) }
-        if (pins.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pins.forEach { p ->
-                    ChoiceButton(p.text.ifBlank { "New pin" }.take(16), selectedPin.value == p.id, {
-                        selectedPin.value = if (selectedPin.value == p.id) null else p.id
-                    })
-                }
-            }
-        }
-        val pin = pins.firstOrNull { it.id == selectedPin.value }
-        if (pin != null) PinEditor(home.id, pin, onDone = { selectedPin.value = null })
     }
 }
 
