@@ -1,137 +1,313 @@
 package com.ickma.homecompare.room
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import android.os.Bundle
-import android.util.Log
-import com.ickma.homecompare.BUNDLE_HOME_ID
-import com.ickma.homecompare.NOTES_WINDOW_ID
-import com.ickma.homecompare.data.HomeCatalog
-import com.ickma.homecompare.data.NotesStore
+import com.ickma.homecompare.data.Direction
+import com.ickma.homecompare.data.Format
+import com.ickma.homecompare.data.Home
+import com.ickma.homecompare.data.HomeRepository
+import com.ickma.homecompare.data.Pin
+import com.ickma.homecompare.data.Room
 import com.ickma.homecompare.data.TourState
+import com.ickma.homecompare.ui.ChoiceButton
+import com.ickma.homecompare.ui.DangerButton
+import com.ickma.homecompare.ui.Nav
+import com.ickma.homecompare.ui.Palette
+import com.ickma.homecompare.ui.PlainButton
+import com.ickma.homecompare.ui.PrimaryButton
+import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
-import com.pico.spatial.ui.design.Button
+import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
-import com.pico.spatial.ui.platform.containers.closeStage
 import kotlinx.coroutines.launch
 
 private const val TAG = "HomeCompare/Room"
 private const val ROOM_PANEL_ID = "room_panel"
+private const val PIN_PREFIX = "pin:"
 
-/** The immersive room: a 360 photo around the user, plus a small panel in front. */
+/** Pin labels float this far from the user, in meters. Closer than the photo, so they stay on top. */
+private const val PIN_DISTANCE_M = 2.5f
+
+/** One nudge step of a pin, in degrees. */
+private const val NUDGE_DEG = 5f
+
+/** The immersive room: a 360 photo around the user, pin labels, and a control panel in front. */
 @Composable
-fun RoomStage(initialHomeId: String?) {
-    LaunchedEffect(initialHomeId) { initialHomeId?.let { TourState.select(it) } }
+fun RoomStage(initialHomeId: String?, initialRoomId: String?) {
+    LaunchedEffect(initialHomeId, initialRoomId) {
+        if (initialHomeId != null && TourState.target.value == null) TourState.select(initialHomeId, initialRoomId)
+    }
     DisposableEffect(Unit) {
         TourState.setInRoom(true)
         onDispose { TourState.setInRoom(false) }
     }
-    val homeId by TourState.currentHomeId.collectAsStateWithLifecycle()
-    // A new SpatialView for each home, so the sphere is rebuilt when the user switches homes.
-    key(homeId) { PanoramaView(homeId) }
+
+    // Head pose, to put a pin where the user looks. Not every device or emulator gives it.
+    val hmd = remember { HMDTrackingProvider() }
+    DisposableEffect(hmd) {
+        try {
+            Log.i(TAG, "Head tracking start: ${hmd.start()}, support: ${hmd.supportState}")
+        } catch (e: Exception) {
+            Log.w(TAG, "Head tracking not available", e)
+        }
+        onDispose { runCatching { hmd.stop() } }
+    }
+
+    val data by HomeRepository.data.collectAsStateWithLifecycle()
+    val target by TourState.target.collectAsStateWithLifecycle()
+    val home = data.home(target?.homeId ?: initialHomeId)
+    val room = home?.rooms?.firstOrNull { it.id == target?.roomId } ?: home?.rooms?.firstOrNull()
+    val selectedPin = remember { mutableStateOf<String?>(null) }
+
+    // Pins of this room. The scene is built again when a pin is added, moved or deleted. Text
+    // changes do not rebuild it: the labels read the text from the repository.
+    val roomPins = if (home != null && room != null) home.pins.filter { it.roomId == room.id } else emptyList()
+    val geometry = roomPins.map { Triple(it.id, it.yawDeg, it.pitchDeg) }
+
+    key(home?.id, room?.id, room?.panorama, room?.yawOffsetDeg, geometry) {
+        RoomScene(home, room, roomPins, hmd, selectedPin)
+    }
 }
 
 @Composable
-private fun PanoramaView(homeId: String) {
+private fun RoomScene(home: Home?, room: Room?, pins: List<Pin>, hmd: HMDTrackingProvider, selectedPin: MutableState<String?>) {
     val context = LocalContext.current
-    val home = HomeCatalog.find(homeId) ?: return
-    val room = home.rooms.first()
+    val loadError = remember { mutableStateOf(false) }
 
     SpatialView(
-        attachments = { AttachmentPanel(id = ROOM_PANEL_ID) { RoomPanel(homeId) } },
+        attachments = {
+            AttachmentPanel(id = ROOM_PANEL_ID) {
+                RoomPanel(home?.id, room?.id, hmd, selectedPin, loadError)
+            }
+            pins.forEach { pin ->
+                AttachmentPanel(id = PIN_PREFIX + pin.id) { PinLabel(home?.id, pin.id, selectedPin) }
+            }
+        },
         initial = { content, attachments ->
+            // Root at eye height. It does not turn, so the panel stays in front of the user.
+            val root = Entity()
+            root.components[TransformComponent::class.java]?.setPosition(Vector3(0f, PanoramaSphere.EYE_HEIGHT_M, 0f))
+            content.addEntity(root)
+
             val sphere =
-                try {
-                    PanoramaSphere.create(context, room.panoramaAsset, room.yawOffsetDeg).also {
-                        content.addEntity(it)
-                        Log.i(TAG, "Panorama loaded: ${room.panoramaAsset}")
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Panorama failed: ${room.panoramaAsset}", e)
+                if (room == null) {
                     null
+                } else {
+                    try {
+                        PanoramaSphere.create(context, room.panorama, room.yawOffsetDeg).also {
+                            root.addChild(it)
+                            Log.i(TAG, "Panorama loaded: ${room.panorama}")
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Panorama failed: ${room.panorama}", e)
+                        loadError.value = true
+                        null
+                    }
                 }
-            // Same pattern as the official PICO Spatial Video sample: the attachment panel
-            // becomes a child of the main entity. Position is relative to the sphere center
-            // (eye height), so the panel sits low and in front of the user.
+
             attachments.entity(ROOM_PANEL_ID)?.apply {
-                components[TransformComponent::class.java]?.apply {
-                    setPosition(Vector3(0f, -0.55f, -0.9f))
+                components[TransformComponent::class.java]?.setPosition(Vector3(0f, -0.55f, -0.9f))
+                root.addChild(this)
+            }
+
+            // Pins are children of the sphere, so they turn with the photo.
+            if (sphere != null) {
+                pins.forEach { pin ->
+                    attachments.entity(PIN_PREFIX + pin.id)?.apply {
+                        val p = Direction.toVector(pin.yawDeg, pin.pitchDeg, PIN_DISTANCE_M)
+                        components[TransformComponent::class.java]?.apply {
+                            setPosition(Vector3(p.x, p.y, p.z))
+                            // Turn the label to face the user at the center.
+                            setEulerAngles(EulerAngles(0f, -pin.yawDeg, 0f))
+                        }
+                        sphere.addChild(this)
+                    }
                 }
-                sphere?.addChild(this)
             }
         },
     )
 }
 
+/** Yaw and pitch in room coordinates of where the user looks now. Null when the head pose is not known. */
+private fun lookDirection(hmd: HMDTrackingProvider, room: Room): Direction.YawPitch? {
+    val rotation =
+        try {
+            hmd.latestData?.hmdPose?.rotation
+        } catch (e: Exception) {
+            Log.w(TAG, "No head pose", e)
+            null
+        } ?: return null
+    val forward = rotation.rotateVector(Vector3(0f, 0f, -1f))
+    val world = Direction.fromVector(forward.x, forward.y, forward.z) ?: return null
+    return Direction.YawPitch(Direction.worldToRoomYaw(world.yawDeg, room.yawOffsetDeg), world.pitchDeg)
+}
+
 @Composable
-private fun RoomPanel(homeId: String) {
-    val home = HomeCatalog.find(homeId) ?: return
-    val notes by NotesStore.notes.collectAsStateWithLifecycle()
-    val homeNotes = notes[homeId]
-    val navigator = LocalSpatialNavigator.current
+private fun PinLabel(homeId: String?, pinId: String, selectedPin: MutableState<String?>) {
+    val data by HomeRepository.data.collectAsStateWithLifecycle()
+    val pin = data.home(homeId)?.pins?.firstOrNull { it.id == pinId } ?: return
+    val selected = selectedPin.value == pinId
+    Column(
+        Modifier.widthIn(max = 360.dp)
+            .background(if (selected) Color(0xEE1D4ED8) else Color(0xDD111827), RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Text(
+            "📍 " + pin.text.ifBlank { "New pin" },
+            fontSize = 22.sp,
+            color = Color.White,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun RoomPanel(homeId: String?, roomId: String?, hmd: HMDTrackingProvider, selectedPin: MutableState<String?>, loadError: MutableState<Boolean>) {
+    val data by HomeRepository.data.collectAsStateWithLifecycle()
+    val nav = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val home = data.home(homeId)
+    val room = home?.rooms?.firstOrNull { it.id == roomId }
+    var message by remember { mutableStateOf<String?>(null) }
 
     Column(
-        modifier =
-            Modifier.width(520.dp)
-                .background(Color(0xCC111827), RoundedCornerShape(24.dp))
-                .padding(24.dp),
+        modifier = Modifier.width(860.dp).background(Color(0xE6111827), RoundedCornerShape(28.dp)).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(home.title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        Text(
-            "${home.rooms.first().name} · ${home.priceLabel} · ${home.sizeLabel}",
-            fontSize = 18.sp,
-            color = Color(0xFFD1D5DB),
-        )
-        Text(
-            "Checklist: ${homeNotes?.checkedCount ?: 0} of 5",
-            fontSize = 18.sp,
-            color = Color(0xFFD1D5DB),
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Button(
-                onClick = {
-                    navigator.openWindowContainer(
-                        NOTES_WINDOW_ID,
-                        homeId,
-                        Bundle().apply { putString(BUNDLE_HOME_ID, homeId) },
-                    )
-                }
-            ) {
-                Text("Notes")
+        if (home == null || room == null) {
+            Text("This home has no 360 rooms now.", fontSize = 24.sp, color = Color.White)
+            PrimaryButton("Leave room", { scope.launch { Nav.leaveRoom() } })
+            return@Column
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(home.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${room.name} · ${Format.price(home, data.settings)} · ${Format.facts(home, data.settings)}",
+                    fontSize = 17.sp,
+                    color = Palette.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            HomeCatalog.homes
-                .filter { it.id != homeId }
-                .forEach { other ->
-                    Button(onClick = { TourState.select(other.id) }) { Text("Go to ${other.title}") }
+            PlainButton("Home window", { Nav.openHome(nav, home.id) })
+            PrimaryButton("Leave", { scope.launch { Nav.leaveRoom() } })
+        }
+        if (loadError.value) Text("Cannot show this 360 photo. Delete the room and add the photo again.", fontSize = 16.sp, color = Palette.danger)
+
+        // Rooms of this home.
+        if (home.rooms.size > 1) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Rooms", fontSize = 16.sp, color = Palette.muted)
+                home.rooms.take(6).forEach { r ->
+                    ChoiceButton(r.name, r.id == room.id, {
+                        selectedPin.value = null
+                        TourState.select(home.id, r.id)
+                    })
                 }
-            Button(onClick = { scope.launch { closeStage() } }) { Text("Leave") }
+            }
+        }
+        // Other homes with 360 rooms.
+        val others = data.homes.filter { it.id != home.id && it.rooms.isNotEmpty() }
+        if (others.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Go to", fontSize = 16.sp, color = Palette.muted)
+                others.take(4).forEach { other ->
+                    PlainButton(other.title.take(22), {
+                        selectedPin.value = null
+                        TourState.select(other.id, null)
+                    })
+                }
+            }
+        }
+
+        // Pins.
+        val pins = home.pins.filter { it.roomId == room.id }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton("📍 Pin where I look", {
+                val dir = lookDirection(hmd, room)
+                val yaw = dir?.yawDeg ?: Direction.worldToRoomYaw(0f, room.yawOffsetDeg)
+                val pitch = dir?.pitchDeg ?: 0f
+                message = if (dir == null) "Head direction not known. The pin is in front. Move it with the arrows." else null
+                selectedPin.value = HomeRepository.addPin(home.id, room.id, yaw, pitch)
+            })
+            Text("${pins.size} pins in this room", fontSize = 16.sp, color = Palette.muted)
+        }
+        message?.let { Text(it, fontSize = 15.sp, color = Palette.warn) }
+        if (pins.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pins.take(6).forEach { p ->
+                    ChoiceButton(p.text.ifBlank { "New pin" }.take(16), selectedPin.value == p.id, {
+                        selectedPin.value = if (selectedPin.value == p.id) null else p.id
+                    })
+                }
+            }
+        }
+        val pin = pins.firstOrNull { it.id == selectedPin.value }
+        if (pin != null) PinEditor(home.id, pin, onDone = { selectedPin.value = null })
+    }
+}
+
+@Composable
+private fun PinEditor(homeId: String, pin: Pin, onDone: () -> Unit) {
+    var text by remember(pin.id) { mutableStateOf(pin.text) }
+    Column(
+        Modifier.background(Palette.card, RoundedCornerShape(18.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextField(
+            value = text,
+            onValueChange = {
+                text = it.take(200)
+                HomeRepository.updatePin(homeId, pin.id) { p -> p.copy(text = text) }
+            },
+            placeholder = { Text("What is here? Example: crack in the wall") },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Move", fontSize = 16.sp, color = Palette.muted)
+            PlainButton("←", { HomeRepository.updatePin(homeId, pin.id) { it.copy(yawDeg = it.yawDeg - NUDGE_DEG) } })
+            PlainButton("→", { HomeRepository.updatePin(homeId, pin.id) { it.copy(yawDeg = it.yawDeg + NUDGE_DEG) } })
+            PlainButton("↑", { HomeRepository.updatePin(homeId, pin.id) { it.copy(pitchDeg = it.pitchDeg + NUDGE_DEG) } })
+            PlainButton("↓", { HomeRepository.updatePin(homeId, pin.id) { it.copy(pitchDeg = it.pitchDeg - NUDGE_DEG) } })
+            DangerButton("Delete pin", {
+                HomeRepository.deletePin(homeId, pin.id)
+                onDone()
+            })
+            PlainButton("Done", onDone)
         }
     }
 }

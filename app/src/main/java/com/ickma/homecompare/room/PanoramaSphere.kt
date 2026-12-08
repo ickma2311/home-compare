@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import com.ickma.homecompare.data.HomeRepository
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.TransformComponent
@@ -17,6 +18,8 @@ import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Builds an inside-out sphere with a 360 photo on it. The user stands at its center. */
@@ -29,34 +32,54 @@ object PanoramaSphere {
 
     /**
      * Seen from inside, a sphere shows its texture mirrored. We flip the bitmap left to right so
-     * the room is not mirrored. If the emulator shows a mirrored room, set this to false.
+     * the room is not mirrored. Checked on the PICO Emulator with 0.1.0.
      */
     const val FLIP_HORIZONTAL = true
 
-    /** Decodes the panorama from assets. Runs on the IO dispatcher. */
-    suspend fun loadBitmap(context: Context, assetPath: String): Bitmap =
-        withContext(Dispatchers.IO) {
-            val decoded =
-                context.assets.open(assetPath).use { input ->
-                    BitmapFactory.decodeStream(
-                        input,
-                        null,
-                        BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 },
-                    )
-                } ?: error("Cannot decode $assetPath")
-            if (!FLIP_HORIZONTAL) return@withContext decoded
-            val flip = Matrix().apply { preScale(-1f, 1f) }
-            val flipped = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, flip, true)
-            if (flipped !== decoded) decoded.recycle()
-            flipped
+    /**
+     * The last decoded photo. The room scene is built again when pins change, so this keeps the
+     * second build fast. One photo is about 32 MB in memory.
+     */
+    private var cachedRef: String? = null
+    private var cachedBitmap: Bitmap? = null
+    private val cacheLock = Mutex()
+
+    /** Decodes the panorama (`asset:` or `file:`). Runs on the IO dispatcher. */
+    suspend fun loadBitmap(context: Context, ref: String): Bitmap =
+        cacheLock.withLock {
+            val cached = cachedBitmap
+            if (ref == cachedRef && cached != null && !cached.isRecycled) return@withLock cached
+            val bitmap = withContext(Dispatchers.IO) { decode(context, ref) }
+            cachedRef = ref
+            cachedBitmap = bitmap
+            bitmap
         }
 
-    /** Creates the sphere entity. Call from the coroutine that SpatialView gives to `initial`. */
-    suspend fun create(context: Context, assetPath: String, yawOffsetDeg: Float): Entity {
-        val bitmap = loadBitmap(context, assetPath)
-        val texture = TextureResource.create(bitmap)
-        bitmap.recycle()
+    private fun decode(context: Context, ref: String): Bitmap {
+        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val decoded =
+            when {
+                ref.startsWith("asset:") ->
+                    context.assets.open(ref.removePrefix("asset:")).use { BitmapFactory.decodeStream(it, null, options) }
+                ref.startsWith("file:") -> {
+                    val file = HomeRepository.panoramaFile(ref) ?: error("Bad photo path: $ref")
+                    BitmapFactory.decodeFile(file.absolutePath, options)
+                }
+                else -> error("Unknown photo source: $ref")
+            } ?: error("Cannot decode $ref")
+        if (!FLIP_HORIZONTAL) return decoded
+        val flip = Matrix().apply { preScale(-1f, 1f) }
+        val flipped = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, flip, true)
+        if (flipped !== decoded) decoded.recycle()
+        return flipped
+    }
 
+    /**
+     * Creates the sphere entity at the parent's origin. [yawOffsetDeg] turns the photo. Call from
+     * the coroutine that SpatialView gives to `initial`.
+     */
+    suspend fun create(context: Context, ref: String, yawOffsetDeg: Float): Entity {
+        val texture = TextureResource.create(loadBitmap(context, ref))
         val material =
             UnlitMaterial.create(BlendingMode.OPAQUE).apply {
                 setBaseColorTexture(texture)
@@ -68,11 +91,10 @@ object PanoramaSphere {
             MeshResource.createSphere(
                 SphereOption(RADIUS_M).setTopology(PrimitiveSphereTopology.LATLON).setName("panorama")
             )
-
         return Entity().apply {
             components.set(ModelComponent(mesh, material))
             components[TransformComponent::class.java]?.apply {
-                setPosition(Vector3(0f, EYE_HEIGHT_M, 0f))
+                setPosition(Vector3(0f, 0f, 0f))
                 setEulerAngles(EulerAngles(0f, yawOffsetDeg, 0f))
             }
         }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.ickma.homecompare"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // PICO OS 6 devices and the PICO Emulator run arm64.
         ndk { abiFilters.add("arm64-v8a") }
     }
@@ -39,6 +39,7 @@ dependencies {
     implementation(libs.spatial.ui.foundation)
     implementation(libs.spatial.ui.platform)
     implementation(libs.spatial.ui.design)
+    implementation(libs.spatial.tracking)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.lifecycle.runtime.ktx)
@@ -49,6 +50,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    // Android ships org.json; plain JVM unit tests need the real library.
+    testImplementation(libs.org.json)
 }
 
 // The PICO Spatial UI library ships its own Compose UI and foundation.

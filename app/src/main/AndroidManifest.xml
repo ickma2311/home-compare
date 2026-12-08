@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Visit reminders. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <application
         android:name=".platform.HomeCompareApplication"
         android:allowBackup="false"
@@ -23,7 +27,7 @@
             <meta-data android:name="pico.spatial.windowcontainer.id" android:value="HomeList" />
             <!-- 1: Planar window. -->
             <meta-data android:name="pico.spatial.windowcontainer.style" android:value="1" />
-            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1100x760" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1280x860" />
             <!-- 1: ContentMinSize. -->
             <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="1" />
             <!-- 1: Dynamic scale, the window stays readable at any distance. -->
@@ -31,6 +35,20 @@
             <!-- 1: Glass material background. -->
             <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="1" />
         </activity>
+
+        <!-- No screen of its own: opens the system file picker or permission prompt, then closes. -->
+        <activity
+            android:name=".platform.PickerActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.HomeCompare" />
+
+        <receiver android:name=".io.ReminderReceiver" android:exported="false" />
+        <receiver android:name=".io.BootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>
