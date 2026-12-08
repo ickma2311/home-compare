@@ -103,9 +103,10 @@ fun RoomStage(initialHomeId: String?, initialRoomId: String?) {
 
     // The tour of a home starts: close the window of that home, so it does not cover the room.
     // "Home window" on the room panel opens it again.
+    // A window with typed text that is not saved yet (a visit draft) stays open.
     LaunchedEffect(home?.id) {
         val id = home?.id ?: return@LaunchedEffect
-        if (HomeRepository.data.value.settings.closeHomeWindowInTour) {
+        if (HomeRepository.data.value.settings.closeHomeWindowInTour && !TourState.hasUnsavedDraft(id)) {
             runCatching { Nav.closeHome(nav, id) }.onFailure { Log.w(TAG, "Cannot close the home window", it) }
         }
     }
@@ -135,7 +136,7 @@ fun RoomStage(initialHomeId: String?, initialRoomId: String?) {
             // The content reads its data from the stage state and the repository, not from values
             // captured here. So it stays correct when the SDK keeps a panel between updates.
             AttachmentPanel(id = ROOM_PANEL_ID) { RoomPanel(stage, hmd) }
-            pins.forEach { pin -> AttachmentPanel(id = PIN_PREFIX + pin.id) { PinLabel(pin.id, stage) } }
+            if (shown != null) pins.forEach { pin -> AttachmentPanel(id = shown.pinTag(pin.id)) { PinLabel(pin.id, stage) } }
         },
         // After each change of the attachments: put new pin labels in the scene.
         update = { _, _ -> stage.setPins(pins) },
@@ -166,7 +167,7 @@ private fun lookDirection(hmd: HMDTrackingProvider, sphereYawDeg: Float): Direct
 @Composable
 private fun PinLabel(pinId: String, stage: RoomStageState) {
     val data by HomeRepository.data.collectAsStateWithLifecycle()
-    val pin = data.homes.firstNotNullOfOrNull { h -> h.pins.firstOrNull { it.id == pinId } } ?: return
+    val pin = data.home(stage.shown?.homeId)?.pins?.firstOrNull { it.id == pinId } ?: return
     val selected = stage.selectedPin.value == pinId
     // Sizes are PIN_CONTENT_SCALE (1.5) times the sizes of version 0.2.1.
     Column(
@@ -253,7 +254,7 @@ private fun RoomPanel(stage: RoomStageState, hmd: HMDTrackingProvider) {
         // Pins. Near the top, so "Pin where I look" is near the eye line.
         val pins = home.pins.filter { it.roomId == room.id }
         // A pin needs the photo of this room in the scene (not the old photo during a load).
-        val photoReady = stage.shown == RoomStageState.Shown(home.id, room.id)
+        val photoReady = stage.shown?.isRoom(home.id, room.id) == true
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PrimaryButton(
                 "📍 Pin where I look",

@@ -62,25 +62,25 @@ fun HomeListScreen(modifier: Modifier = Modifier) {
     // During a 360 tour the home list is minimized, so it does not cover the room. It comes back
     // when the user leaves the room, or taps "Home list" on the room panel.
     LaunchedEffect(nav) {
-        var minimizedByTour = false
-        launch {
-            TourState.listRequests.collect {
-                minimizedByTour = false
-                val ok = runCatching { nav.restoreWindowContainer() }.getOrDefault(false)
-                Log.i(TAG, "Home list restore (asked by the room panel): $ok")
-            }
+        // True from the first try to minimize. The result of the call is not used for the
+        // restore: a restore of a window that shows is harmless.
+        var minimizeTried = false
+        fun minimize() {
+            if (!HomeRepository.data.value.settings.minimizeListInTour) return
+            minimizeTried = true
+            val ok = runCatching { nav.minimizeWindowContainer() }.getOrDefault(false)
+            Log.i(TAG, "Home list minimize for the tour: $ok")
         }
+        fun restore(why: String) {
+            minimizeTried = false
+            val ok = runCatching { nav.restoreWindowContainer() }.getOrDefault(false)
+            Log.i(TAG, "Home list restore ($why): $ok")
+        }
+        launch { TourState.listRequests.collect { restore("asked by the room panel") } }
+        // A new tour from the list or a window while the user is in a room: hide the list again.
+        launch { TourState.tourStarts.collect { if (TourState.inRoom.value) minimize() } }
         TourState.inRoom.collect { nowInRoom ->
-            if (nowInRoom) {
-                if (HomeRepository.data.value.settings.minimizeListInTour) {
-                    minimizedByTour = runCatching { nav.minimizeWindowContainer() }.getOrDefault(false)
-                    Log.i(TAG, "Home list minimize for the tour: $minimizedByTour")
-                }
-            } else if (minimizedByTour) {
-                minimizedByTour = false
-                val ok = runCatching { nav.restoreWindowContainer() }.getOrDefault(false)
-                Log.i(TAG, "Home list restore after the tour: $ok")
-            }
+            if (nowInRoom) minimize() else if (minimizeTried) restore("after the tour")
         }
     }
 

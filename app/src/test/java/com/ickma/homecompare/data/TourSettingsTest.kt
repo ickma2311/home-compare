@@ -102,4 +102,14 @@ class TourSettingsTest {
         assertNull(TourState.resolve(data, TourState.Target("gone", null), "h1"))
         assertNull(TourState.resolve(data, null, null))
     }
+
+    @Test
+    fun unsavedDraftKeepsTheWindow() {
+        assertEquals(false, TourState.hasUnsavedDraft("h9"))
+        TourState.setUnsavedDraft("h9", true)
+        assertEquals(true, TourState.hasUnsavedDraft("h9"))
+        assertEquals(false, TourState.hasUnsavedDraft("other"))
+        TourState.setUnsavedDraft("h9", false)
+        assertEquals(false, TourState.hasUnsavedDraft("h9"))
+    }
 }

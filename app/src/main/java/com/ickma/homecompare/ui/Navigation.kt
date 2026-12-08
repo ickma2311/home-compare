@@ -37,6 +37,7 @@ object Nav {
     /** Enters the room, or switches the room when the user is already inside. */
     fun tour(nav: SpatialNavigator, homeId: String, roomId: String?) {
         TourState.select(homeId, roomId)
+        TourState.tourStarted()
         if (!TourState.inRoom.value) {
             scope.launch {
                 try {

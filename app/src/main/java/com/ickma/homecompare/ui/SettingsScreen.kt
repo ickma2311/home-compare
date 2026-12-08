@@ -102,7 +102,11 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             )
             FieldLabel("Fade between 360 photos")
             Stepper(
-                if (tour.photoFadeMs == 0) "Off" else "${Format.trim(tour.photoFadeMs / 1000.0)} seconds",
+                when (tour.photoFadeMs) {
+                    0 -> "Off"
+                    1000 -> "1 second"
+                    else -> "${Format.trim(tour.photoFadeMs / 1000.0)} seconds"
+                },
                 { HomeRepository.setSettings(tour.copy(photoFadeMs = TourSettings.stepFadeMs(tour.photoFadeMs, up = false))) },
                 { HomeRepository.setSettings(tour.copy(photoFadeMs = TourSettings.stepFadeMs(tour.photoFadeMs, up = true))) },
                 minusEnabled = tour.photoFadeMs > TourSettings.FADE_MIN_MS,

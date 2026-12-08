@@ -59,11 +59,13 @@ Two separate review agents checked the code (13 findings, then 7 on the fixes). 
 
 ## Version 0.2.2 (smooth tour for demo video v4, Mission Control ticket 7)
 - Why: the PICO Emulator cannot turn the head from a script, and 0.2.1 turned the photo in jumps. A smooth look-around must come from the app.
-- `ViewTurn` (pure Kotlin, unit tests in `ViewTurnTest`): the temporary view yaw as a function of time. "Turn left / right" = eased 45 degree turn in 0.8 s. "Look around" = constant speed until "Stop". Not saved; `Room.yawOffsetDeg` keeps its meaning. A late frame never changes the speed.
+- `ViewTurn` (pure Kotlin, unit tests in `ViewTurnTest`): the temporary view yaw as a function of time. "Turn left / right" = eased 45 degree turn in 0.8 s. "Look around" = constant speed until "Stop". Not saved; `Room.yawOffsetDeg` keeps its meaning. A late frame never changes the speed. Quick taps queue at most 4 steps and the time grows with the distance, so the peak speed stays that of one step (about 88 degrees/s).
 - `RoomStageState`: the room scene is built one time and lives as long as the stage. Photo spheres, pin labels and the panel change in place (0.2.1 built the scene again for each room and pin change, which gave a dark flash and would reset a turn). The old photo stays until the new texture is ready. Optional cross fade: the new sphere is a little smaller (0.97) and transparent, its opacity goes 0 to 1, then it becomes opaque.
 - Frames: the PICO engine frame hook (`RoomFrameSystem`, an ECS `System`) applies the yaw in step with the rendered frames. If that hook does not run, the display frames (`Choreographer`) do the same work. Logcat tag `HomeCompare/Room` says "Frame driver: engine frames" when the hook runs.
 - "Pin where I look" uses the saved room yaw plus the temporary yaw.
 - Hide: the room panel becomes a "Show" pill about 32 degrees below the eye line. The window of the toured home closes (`Nav.closeHome`); the home list minimizes (`SpatialNavigator.minimizeWindowContainer`) and comes back on "Leave" or "Home list".
+- Pin label ids hold a number that is new for each photo that goes into the scene (`Shown.pinTag`). Reason: with "attachment V2" the SDK keeps a destroyed label under its old id, so a room that the user comes back to needs new ids.
+- A home window with typed visit text that is not saved (`TourState.hasUnsavedDraft`) does not close at the tour start.
 - Settings (section "360 tour"): look speed 4 to 30 degrees/s (default 12), fade 0 to 1.5 s (default off), pin label size 1 to 5 (default 3), 2 window options.
 - Not done: an `Immersion` ramp at the tour start. SDK 6.3.4 gives the immersion level as read-only (`StageImmersionManager`), with no call to set it from the app.
 - Photo size: the limit stays 4096 x 2048 (32 MB per decoded photo). 8192 x 4096 is 128 MB per photo, and a room change holds 2 photos for a moment, so 8192 needs a test on a device first.

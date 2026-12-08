@@ -63,14 +63,59 @@ class ViewTurnTest {
     }
 
     @Test
-    fun secondTapDuringATurnAddsOneStep() {
+    fun secondTapDuringATurnAddsOneStepAndMoreTime() {
         val turn = ViewTurn()
         turn.turnBy(45f, 0, turnNs)
         val mid = turn.yawAt(400 * ms)
         turn.turnBy(45f, 400 * ms, turnNs)
         // No jump at the second tap, and the end is 2 steps from the start.
         assertEquals(mid, turn.yawAt(400 * ms), 1e-4f)
-        assertEquals(90f, turn.yawAt(400 * ms + turnNs), 1e-3f)
+        // 67.5 degrees are left = 1.5 steps = 1.2 s. The turn is not faster than one step.
+        assertTrue(turn.isMoving(400 * ms + 1199 * ms))
+        assertEquals(90f, turn.yawAt(400 * ms + 1200 * ms), 1e-3f)
+        assertFalse(turn.isMoving(400 * ms + 1200 * ms))
+    }
+
+    @Test
+    fun quickTapsNeverTurnFasterThanOneStep() {
+        // Peak speed of one eased step: 45 degrees * (pi / 2) / 0.8 s = 88 degrees per second.
+        val peakOfOneStep = 45.0 * Math.PI / 2 / 0.8
+        val turn = ViewTurn()
+        var now = 0L
+        repeat(3) {
+            turn.turnBy(45f, now, turnNs)
+            now += 100 * ms
+        }
+        var last = turn.yawAt(now)
+        var unwrapped = 0f
+        var peak = 0.0
+        for (frame in 1..400) {
+            val yaw = turn.yawAt(now + frame * 10 * ms)
+            val step = Direction.normalizeYaw(yaw - last)
+            unwrapped += step
+            peak = maxOf(peak, step / 0.010)
+            last = yaw
+        }
+        assertEquals(135f, turn.yawAt(now + 10 * sec), 1e-3f)
+        assertTrue("peak $peak", peak <= peakOfOneStep * 1.02)
+    }
+
+    @Test
+    fun manyTapsQueueAtMostAHalfTurn() {
+        val turn = ViewTurn()
+        repeat(10) { turn.turnBy(45f, 0, turnNs) }
+        // 4 steps of 45 degrees, in 4 times the step time.
+        assertEquals(180f, turn.yawAt(4 * turnNs), 1e-3f)
+        assertTrue(turn.isMoving(4 * turnNs - ms))
+    }
+
+    @Test
+    fun aTapBackTakesAtLeastHalfTheStepTime() {
+        val turn = ViewTurn()
+        turn.turnBy(45f, 0, turnNs)
+        turn.turnBy(-45f, 10 * ms, turnNs) // almost no distance to go back
+        assertTrue(turn.isMoving(10 * ms + 399 * ms))
+        assertEquals(0f, turn.yawAt(10 * ms + 400 * ms), 1e-3f)
     }
 
     @Test
@@ -78,7 +123,8 @@ class ViewTurnTest {
         val turn = ViewTurn()
         turn.turnBy(45f, 0, turnNs)
         turn.turnBy(-45f, 400 * ms, turnNs)
-        assertEquals(0f, turn.yawAt(400 * ms + turnNs), 1e-3f)
+        // 22.5 degrees back = half a step = 0.4 s.
+        assertEquals(0f, turn.yawAt(400 * ms + 400 * ms), 1e-3f)
     }
 
     @Test
@@ -106,7 +152,10 @@ class ViewTurnTest {
         assertEquals(180f, turn.yawAt(6 * sec), 1e-3f)
         assertEquals(-177f, turn.yawAt(6 * sec + 100 * ms), 1e-3f)
         // After many turns the yaw is still in range and correct. 100 turns = 1200 s.
-        assertEquals(30f, turn.yawAt(1201 * sec), 0.05f)
+        assertEquals(30f, turn.yawAt(1201 * sec), 1e-3f)
+        // After 10 hours the step of one frame is still exact (no float stutter).
+        val late = 36_000 * sec
+        assertEquals(0.3f, Direction.normalizeYaw(turn.yawAt(late + 10 * ms) - turn.yawAt(late)), 1e-3f)
     }
 
     @Test

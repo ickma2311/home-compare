@@ -89,7 +89,15 @@ object PanoramaSphere {
      * A sphere entity at the parent's origin. [material] is kept so that the room can fade the
      * photo in ([UnlitMaterial.setOpacity]) and then make it opaque.
      */
-    class Built(val entity: Entity, val texture: TextureResource, val material: UnlitMaterial)
+    class Built(val entity: Entity, val texture: TextureResource, val material: UnlitMaterial, val mesh: MeshResource) {
+        /** Frees the entity and its GPU resources. Call on the main thread, after the entity left the scene. */
+        fun close() {
+            runCatching { entity.destroy(true) }
+            runCatching { material.close() }
+            runCatching { mesh.close() }
+            runCatching { texture.close() }
+        }
+    }
 
     /**
      * Creates the sphere. [yawDeg] turns the photo. With [fadeIn] the material starts transparent
@@ -111,19 +119,28 @@ object PanoramaSphere {
                 runCatching { texture.close() }
                 throw e
             }
-        val mesh =
-            MeshResource.createSphere(
-                SphereOption(RADIUS_M).setTopology(PrimitiveSphereTopology.LATLON).setName("panorama")
-            )
-        val entity =
-            Entity().apply {
-                components.set(ModelComponent(mesh, material))
-                components[TransformComponent::class.java]?.apply {
-                    setPosition(Vector3(0f, 0f, 0f))
-                    setEulerAngles(EulerAngles(0f, yawDeg, 0f))
+        var mesh: MeshResource? = null
+        try {
+            val sphere =
+                MeshResource.createSphere(
+                    SphereOption(RADIUS_M).setTopology(PrimitiveSphereTopology.LATLON).setName("panorama")
+                )
+            mesh = sphere
+            val entity =
+                Entity().apply {
+                    components.set(ModelComponent(sphere, material))
+                    components[TransformComponent::class.java]?.apply {
+                        setPosition(Vector3(0f, 0f, 0f))
+                        setEulerAngles(EulerAngles(0f, yawDeg, 0f))
+                    }
                 }
-            }
-        return Built(entity, texture, material)
+            return Built(entity, texture, material, sphere)
+        } catch (e: Throwable) {
+            runCatching { material.close() }
+            runCatching { mesh?.close() }
+            runCatching { texture.close() }
+            throw e
+        }
     }
 
     /** Ends a fade: full opacity, opaque blending (so pins and panels always draw on top). */

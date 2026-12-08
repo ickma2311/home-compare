@@ -28,6 +28,23 @@ object TourState {
     private val _listRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val listRequests: SharedFlow<Unit> = _listRequests
 
+    /** One event for each tap on a "Tour" button, also when the user is in a room already. */
+    private val _tourStarts = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val tourStarts: SharedFlow<Unit> = _tourStarts
+
+    fun tourStarted() {
+        _tourStarts.tryEmit(Unit)
+    }
+
+    /** Homes whose window holds text that is not saved yet. The tour does not close such a window. */
+    private val unsavedDrafts = HashSet<String>()
+
+    fun setUnsavedDraft(homeId: String, unsaved: Boolean) {
+        if (unsaved) unsavedDrafts.add(homeId) else unsavedDrafts.remove(homeId)
+    }
+
+    fun hasUnsavedDraft(homeId: String): Boolean = homeId in unsavedDrafts
+
     fun requestHomeList() {
         _listRequests.tryEmit(Unit)
     }

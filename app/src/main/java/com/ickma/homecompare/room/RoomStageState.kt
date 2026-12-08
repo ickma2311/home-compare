@@ -70,8 +70,17 @@ private const val PIN_RETRY_NS = 2_000_000_000L
  * there). The PICO entity calls also need the main thread.
  */
 internal class RoomStageState(val initialHomeId: String?) {
-    /** The room whose photo is in the scene now. During a photo load it is still the old room. */
-    data class Shown(val homeId: String, val roomId: String)
+    /**
+     * The room whose photo is in the scene now. During a photo load it is still the old room.
+     * [showId] is new for each photo that goes into the scene. The pin labels use it in their
+     * ids, so a room that the user comes back to gets new labels (the SDK can keep a label that
+     * it destroyed under its old id).
+     */
+    data class Shown(val homeId: String, val roomId: String, val showId: Int) {
+        fun isRoom(homeId: String, roomId: String) = this.homeId == homeId && this.roomId == roomId
+
+        fun pinTag(pinId: String) = "$PIN_PREFIX$showId:$pinId"
+    }
 
     // State that the panel shows.
     var ready by mutableStateOf(false)
@@ -162,6 +171,8 @@ internal class RoomStageState(val initialHomeId: String?) {
         val root = root ?: return
         val serial = ++loadSerial
         if (homeId == null || room == null) {
+            // No room: also stop "Look around", so the next room does not start with a turn.
+            look(false)
             clearLayers()
             shown = null
             loading = false
@@ -195,7 +206,7 @@ internal class RoomStageState(val initialHomeId: String?) {
             if (previous != null) {
                 if (fade) old = previous else removeLayer(previous)
             }
-            shown = Shown(homeId, room.id)
+            shown = Shown(homeId, room.id, serial)
             Log.i(TAG, "Panorama shown: ${room.panorama}, fade $fadeMs ms")
             poke()
         } catch (e: CancellationException) {
@@ -242,14 +253,7 @@ internal class RoomStageState(val initialHomeId: String?) {
 
     /** Frees the GPU memory of a photo a moment after it left the scene. */
     private fun release(built: PanoramaSphere.Built) {
-        Handler(Looper.getMainLooper()).postDelayed(
-            {
-                runCatching { built.entity.destroy(true) }
-                runCatching { built.material.close() }
-                runCatching { built.texture.close() }
-            },
-            2_000,
-        )
+        Handler(Looper.getMainLooper()).postDelayed({ built.close() }, 2_000)
     }
 
     // ---- View turn -----------------------------------------------------------------------
@@ -259,7 +263,10 @@ internal class RoomStageState(val initialHomeId: String?) {
 
     /** An eased turn by [deltaDeg]. Stops "Look around". */
     fun turnBy(deltaDeg: Float) {
-        turn.turnBy(deltaDeg, System.nanoTime(), TourSettings.TURN_DURATION_MS * 1_000_000L)
+        val now = System.nanoTime()
+        turn.turnBy(deltaDeg, now, TourSettings.TURN_DURATION_MS * 1_000_000L)
+        // The old photo of a cross fade stops too.
+        old?.turn?.stop(now)
         looking = false
         poke()
     }
@@ -267,7 +274,12 @@ internal class RoomStageState(val initialHomeId: String?) {
     /** Starts or stops "Look around". It starts only from this call (a tap), never by itself. */
     fun look(on: Boolean) {
         val now = System.nanoTime()
-        if (on) turn.startLook(now, lookSpeedDegPerSec) else turn.stop(now)
+        if (on) {
+            turn.startLook(now, lookSpeedDegPerSec)
+        } else {
+            turn.stop(now)
+            old?.turn?.stop(now)
+        }
         looking = on
         poke()
     }
@@ -305,12 +317,16 @@ internal class RoomStageState(val initialHomeId: String?) {
         val ids = HashSet<String>()
         for (pin in wantedPins) {
             ids += pin.id
-            val label = runCatching { source.entity(PIN_PREFIX + pin.id) }.getOrNull()
+            val tag = shown?.pinTag(pin.id)
+            val label = if (tag == null) null else runCatching { source.entity(tag) }.getOrNull()
             if (label == null) {
                 complete = false
                 continue
             }
-            if (pinEntities[pin.id] !== label) {
+            val before = pinEntities[pin.id]
+            if (before !== label) {
+                // The label of an earlier showing of this room leaves the scene.
+                if (before != null) runCatching { before.removeFromParent() }
                 parent.addChild(label)
                 pinEntities[pin.id] = label
             }
@@ -344,7 +360,10 @@ internal class RoomStageState(val initialHomeId: String?) {
         return try {
             frame(nowNs)
         } catch (e: Throwable) {
+            // Motion stops here. Show that on the panel too: the button goes back to "Look around".
             Log.w(TAG, "Frame update failed", e)
+            runCatching { turn.stop(nowNs) }
+            looking = false
             false
         }
     }
